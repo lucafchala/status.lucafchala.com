@@ -135,6 +135,16 @@ describe('contraste AA das cores do painel', () => {
   }
 });
 
+// A faixa do álbum tem cores fixas (azul do colégio, branco) e é um <a>. O
+// `a:hover` global (especificidade 0,1,1) vence um `color: inherit` no
+// .destaque-link (0,1,0): no hover, o título virava --accent-forte sobre o
+// azul (1,5:1) e só o navegador mostrava. O branco tem de estar preso também
+// no :hover.
+test('faixa do álbum: o título continua branco no hover (o a:hover global não vence)', () => {
+  assert.match(CSS, /\.destaque-link:hover\s*[,{][^}]*color:\s*#fff/);
+  assert.ok(contraste('#ffffff', '#243580') >= 4.5);
+});
+
 // `t(chave)` é a tradução, e quase toda linha de app.js a chama. Uma variável
 // local chamada `t` (um tempo, uma tendência) esconde a função no escopo
 // dela, e a primeira chamada ali vira "t is not a function" — foi o que deixou
