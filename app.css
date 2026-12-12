@@ -414,6 +414,10 @@ a:hover { color: var(--accent-forte); }
   color: inherit; text-decoration: none; text-align: center; font-size: 14px; line-height: 1.35;
 }
 .destaque-k { font-size: 11px; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; color: #f9de4b; }
+/* Branco fixo também no hover: o `a:hover` global (0,1,1) vence o
+   `color: inherit` do .destaque-link (0,1,0) e pintava o título de
+   --accent-forte (#7a4c10) sobre o azul — 1,5:1, quase invisível. */
+.destaque-link, .destaque-link:hover { color: #fff; }
 .destaque-link b { font-weight: 700; }
 .destaque-ver { font-weight: 600; color: #f9de4b; white-space: nowrap; }
 .destaque-link:hover .destaque-ver { text-decoration: underline; }
