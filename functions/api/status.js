@@ -655,6 +655,57 @@ async function checkStatusCode(label, url, expected) {
   }
 }
 
+// O evento só para a turma do álbum (fotos v6.3.0, a festa de formatura): o
+// cartão com cadeado na linha do tempo leva a uma página que TEM de ser o
+// pedido de acesso, nunca as fotos. A sonda acha os eventos fechados no
+// próprio índice do álbum (o cartão `al-card al-fechado`), então passa a valer
+// sozinha quando o dono cria um, sem configuração aqui. Contratos com o fotos:
+// a classe `al-fechado` no cartão e o `id="ac-form"` na tela do pedido.
+//
+// O detalhe é neutro de propósito ("página inesperada"): a linha de um
+// serviço vai aos assinantes, e um alerta não deve anunciar que um evento
+// fechado ficou aberto. O dono abre o fotos e vê. Busca por texto (includes),
+// não por expressão: é conteúdo de página, não URL.
+const MAX_EVENTOS_FECHADOS = 3;
+const VAZAMENTOS_DO_FECHADO = ['lh3.googleusercontent.com', 'drive.google.com/drive', 'drive.google.com/file', 'src="/f/'];
+
+/** A página de um evento fechado, para quem não tem acesso. */
+async function confereEventoFechado(url) {
+  try {
+    const res = await fetchSvc(url, { redirect: 'manual' });
+    if (res.status >= 500) { res.body?.cancel(); return { status: 'down', detail: `HTTP ${res.status}` }; }
+    if (res.status !== 200) { res.body?.cancel(); return { status: 'degraded', detail: `HTTP ${res.status}` }; }
+    const cc = res.headers.get('cache-control') || '';
+    const xr = res.headers.get('x-robots-tag') || '';
+    const text = await res.text();
+    if (VAZAMENTOS_DO_FECHADO.some((v) => text.includes(v))) return { status: 'down', detail: 'página inesperada' };
+    if (!text.includes('id="ac-form"')) return { status: 'degraded', detail: text.includes('fora do ar') ? 'pedido de acesso fora do ar' : 'tela do pedido ausente' };
+    if (!cc.includes('no-store')) return { status: 'degraded', detail: 'sem no-store' };
+    if (!xr.includes('noindex')) return { status: 'degraded', detail: 'sem noindex' };
+    return { status: 'up', detail: '' };
+  } catch (e) {
+    return { status: 'down', detail: netDetail(e) };
+  }
+}
+
+/**
+ * Os eventos fechados do álbum: cada cartão com cadeado do índice (o corpo que
+ * a sonda principal já baixou) leva a um pedido de acesso fechado.
+ */
+export async function checkEventosFechados(label, base, primary) {
+  // Sem corpo, a sonda principal já responde pela falha.
+  if (primary.text == null) return { label, status: 'up', detail: '—' };
+  // Só o caminho do link: a sonda pede sempre ao domínio do álbum (base),
+  // mesmo que o cartão traga o endereço inteiro, e nunca segue para fora.
+  const hrefs = [...new Set([...primary.text.matchAll(/class="al-card al-fechado[^"]*"\s+href="(?:https?:\/\/[^"/]+)?(\/[a-z0-9][a-z0-9-]*)"/g)].map((m) => m[1]))].slice(0, MAX_EVENTOS_FECHADOS);
+  if (!hrefs.length) return { label, status: 'up', detail: 'nenhum evento fechado no álbum' };
+  const r = await Promise.all(hrefs.map((h) => confereEventoFechado(base + h)));
+  let status = 'up';
+  for (const x of r) status = worst(status, x.status);
+  const problemas = r.map((x, i) => (x.status === 'up' ? '' : `${hrefs[i]}: ${x.detail}`)).filter(Boolean);
+  return { label, status, detail: problemas.length ? problemas.join(' · ') : `${hrefs.length} fechado${hrefs.length > 1 ? 's' : ''}, pedido de acesso no ar` };
+}
+
 // O mesmo Worker do fotos, sem as regras da zona lucafchala.com (WAF, bot
 // fight mode). Ver o comentário das sondas profundas do fotos em SERVICES.
 export const FOTOS_WORKERS_DEV = 'https://fotos.lucafchala.workers.dev';
@@ -872,7 +923,11 @@ export const SERVICES = [
     // sonda segue o redirect). As duas têm "Entre Nós" — é o contrato. Uma
     // sonda só: o fundo (Worker, KV, Drive) já é coberto pela linha do Fotos;
     // esta pega o que é só do domínio (zona, Custom Domain, certificado).
+    // Mais os eventos só para a turma (v6.3.0): cada cartão com cadeado tem de
+    // levar ao pedido de acesso, sem foto nenhuma (checkEventosFechados). Uma
+    // requisição por evento fechado (no máximo 3), e nenhuma enquanto não houver.
     name: 'Entre Nós', url: 'https://entrenos2026.com', marker: 'Entre Nós',
+    checks: (b, env, primary) => [checkEventosFechados('evento só para a turma: fechado', b, primary)],
   },
   {
     name: 'Dash', url: 'https://dash.lucafchala.com', marker: 'Painel',
