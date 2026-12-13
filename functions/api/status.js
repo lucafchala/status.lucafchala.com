@@ -1103,17 +1103,15 @@ export function origemDoPedido(url) {
   return null;
 }
 
-// O payload é público de propósito. O CORS fica por um tempo só pelo dash de
-// antes do dash#34, que lia daqui; a home (desde o #52) e o dash novo leem o
-// /api/resumo, que nunca varre.
-const CORS = { 'Access-Control-Allow-Origin': '*' };
+// O payload é público, mas sem CORS: outro site nunca lê daqui, porque um
+// pedido aqui pode varrer. A home (desde o #52) e o dash (desde o dash#34) leem
+// o /api/resumo, que só lê o retrato (#57).
 
 function responder(payload, extra = {}) {
   const headers = {
     'Content-Type': 'application/json',
     'X-Content-Type-Options': 'nosniff',
     'Cache-Control': extra.cacheControl || 'no-store',
-    ...CORS,
   };
   if (extra.idadeMs != null) headers['X-Sweep-Age-Ms'] = String(Math.max(0, extra.idadeMs));
   if (extra.origem) headers['X-Sweep-Source'] = extra.origem;
@@ -1198,7 +1196,6 @@ async function semRetrato(context) {
         // painel que mostra "agora" sobre um dado de 15 s atrás mente pouco,
         // mas mente — e depurar isso sem o cabeçalho é adivinhação.
         'X-Sweep-Age-Ms': String(agora - _lastSweepAt),
-        ...CORS,
       },
     });
   }
@@ -1218,7 +1215,6 @@ async function semRetrato(context) {
       // vigia registram quem varreu e quão velho é o que receberam.
       'X-Sweep-Age-Ms': '0',
       'X-Sweep-Source': origemDoPedido(new URL(context.request.url)) || 'visitante',
-      ...CORS,
     },
   });
   context.waitUntil(cache.put(cacheKey, res.clone()));
