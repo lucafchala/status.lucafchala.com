@@ -24,7 +24,7 @@ import { varrer } from './varrer.js';
 
 export default {
   async scheduled(controller, env, ctx) {
-    const r = await varrer();
+    const r = await varrer(fetch, env && env.AGENDADOR_TOKEN);
     // Uma linha por disparo, para os logs do Worker contarem a história:
     // qual alvo respondeu, se a varredura foi nova (idade 0) ou se a trava
     // devolveu uma recente (outra origem varreu há pouco).

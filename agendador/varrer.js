@@ -16,12 +16,18 @@ export const ALVOS = [
 // Uma varredura leva de 2 a 10 s (timeout de 10 s por sonda, em paralelo).
 export const TIMEOUT_MS = 45_000;
 
-export async function varrer(fetchImpl = fetch) {
+// `token` é o segredo AGENDADOR_TOKEN do Worker. Vai num cabeçalho, nunca na
+// URL, para não aparecer em log nem em histórico.
+export async function varrer(fetchImpl = fetch, token = null) {
   const falhas = [];
   for (const alvo of ALVOS) {
     try {
       const res = await fetchImpl(alvo, {
-        headers: { 'User-Agent': 'status-agendador (Cloudflare Cron Trigger)', Accept: 'application/json' },
+        headers: {
+          'User-Agent': 'status-agendador (Cloudflare Cron Trigger)',
+          Accept: 'application/json',
+          ...(token ? { 'X-Agendador-Token': token } : {}),
+        },
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
       const origem = res.headers.get('X-Sweep-Source');

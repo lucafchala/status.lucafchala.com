@@ -1103,15 +1103,40 @@ export async function varrer(env, anterior = null) {
 }
 
 // Quem pediu a varredura, pela query. Não é autenticação — qualquer um pode
-// mandar `?varrer` —, e não precisa ser: com o retrato em D1, a trava global
-// (retrato.tomarVez) limita a UMA varredura a cada 4 min para a conta inteira,
-// quantos pedidos vierem. A origem só serve para o registro dizer quem varreu.
-export function origemDoPedido(url) {
+// mandar `?varrer` —, e na maior parte não precisa ser: com o retrato em D1, a
+// trava global (retrato.tomarVez) limita a UMA varredura a cada 4 min para a
+// conta inteira, quantos pedidos vierem.
+//
+// A exceção é o agendador: o pedido dele também grava a "marca" que o vigia do
+// GitHub lê para saber se o agendador está vivo. Sem prova, qualquer um que
+// chamasse `?source=cloudflare-cron` a cada poucos minutos manteria o vigia
+// calado com o agendador morto (e gastaria uma escrita no D1 por pedido). Com
+// AGENDADOR_TOKEN definido no projeto, só conta como agendador o pedido que
+// traz o mesmo valor no cabeçalho X-Agendador-Token; o resto vira pedido
+// manual. Sem o segredo definido, fica como antes, para a troca poder ser feita
+// em passos (segredo no Worker e no Pages, depois o deploy).
+export function origemDoPedido(url, request = null, env = {}) {
   const src = url.searchParams.get('source');
-  if (src === 'cloudflare-cron') return 'agendador';
+  if (src === 'cloudflare-cron') {
+    const esperado = env && env.AGENDADOR_TOKEN;
+    if (!esperado) return 'agendador';
+    const veio = request && request.headers ? request.headers.get('X-Agendador-Token') : null;
+    return tokenConfere(veio, esperado) ? 'agendador' : 'pedido manual';
+  }
   if (src === 'gha-cron') return 'cron do GitHub';
   if (url.searchParams.has('varrer')) return 'pedido manual';
   return null;
+}
+
+// Comparação em tempo constante para strings do mesmo tamanho.
+export function tokenConfere(veio, esperado) {
+  if (typeof veio !== 'string' || typeof esperado !== 'string' || !esperado) return false;
+  const a = new TextEncoder().encode(veio);
+  const b = new TextEncoder().encode(esperado);
+  if (a.length !== b.length) return false;
+  let dif = 0;
+  for (let i = 0; i < a.length; i++) dif |= a[i] ^ b[i];
+  return dif === 0;
 }
 
 // O payload é público, mas sem CORS: outro site nunca lê daqui, porque um
@@ -1139,7 +1164,7 @@ function responder(payload, extra = {}) {
 // com um ou mil visitantes — e ele se desliga sozinho quando o agendador volta.
 async function comRetrato(context, DB) {
   const url = new URL(context.request.url);
-  const pedido = origemDoPedido(url);
+  const pedido = origemDoPedido(url, context.request, context.env);
   const agora = Date.now();
   const r = await lerRetrato(DB);
   const idadeMs = r ? agora - r.em : null;
@@ -1190,7 +1215,9 @@ export async function onRequestGet(context) {
 // Sem STATUS_DB: o comportamento de sempre.
 async function semRetrato(context) {
   const cache = caches.default;
-  const cacheKey = new Request(context.request.url);
+  // Chave fixa: com a URL inteira, `?x=<qualquer coisa>` furava o cache e cada
+  // isolate novo fazia uma varredura completa justo quando o D1 está fora.
+  const cacheKey = new Request(new URL(context.request.url).origin + '/api/status');
   const hit = await cache.match(cacheKey);
   if (hit) return hit;
 
@@ -1225,7 +1252,7 @@ async function semRetrato(context) {
       // Os mesmos dois cabeçalhos do caminho com retrato: o agendador e o
       // vigia registram quem varreu e quão velho é o que receberam.
       'X-Sweep-Age-Ms': '0',
-      'X-Sweep-Source': origemDoPedido(new URL(context.request.url)) || 'visitante',
+      'X-Sweep-Source': origemDoPedido(new URL(context.request.url), context.request, context.env) || 'visitante',
     },
   });
   context.waitUntil(cache.put(cacheKey, res.clone()));

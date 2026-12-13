@@ -13,6 +13,7 @@ const agendador = await import('../agendador/varrer.js');
 // (workerd recusa): importar confere a forma, o teste abaixo confere o resto.
 const entrada = await import('../agendador/index.js');
 const vigia = await import('../scripts/vigia.mjs');
+const status = await import('../functions/api/status.js');
 
 const MIN = 60_000;
 
@@ -60,6 +61,17 @@ describe('agendador (Cron Trigger)', () => {
     const r = await agendador.varrer(f);
     assert.match(r.alvo, /pages\.dev/);
     assert.deepEqual(r.falhas, ['status.lucafchala.com: HTTP 403']);
+  });
+
+  test('manda o segredo num cabeçalho, nunca na URL', async () => {
+    const vistos = [];
+    const f = async (url, init) => { vistos.push({ url: String(url), h: init.headers }); return json({}, 200)(); };
+    await agendador.varrer(f, 's3gredo');
+    assert.equal(vistos[0].h['X-Agendador-Token'], 's3gredo');
+    assert.doesNotMatch(vistos[0].url, /s3gredo/);
+    vistos.length = 0;
+    await agendador.varrer(f);
+    assert.equal('X-Agendador-Token' in vistos[0].h, false);
   });
 
   test('nenhum alvo varre: lança (vira falha em Cron Events)', async () => {
@@ -133,5 +145,35 @@ describe('vigia (monitor.yml)', () => {
     const r = await rodar(f);
     assert.equal(r.falha, true);
     assert.match(r.mensagem, /não responde/);
+  });
+});
+
+describe('origem do pedido (revisão 2026-12-12)', () => {
+  const url = new URL('https://status.lucafchala.com/api/status?source=cloudflare-cron');
+  const req = (h = {}) => new Request(url, { headers: h });
+
+  test('sem AGENDADOR_TOKEN definido: como antes', () => {
+    assert.equal(status.origemDoPedido(url), 'agendador');
+    assert.equal(status.origemDoPedido(url, req(), {}), 'agendador');
+  });
+
+  test('com o segredo: só o pedido com o cabeçalho certo conta como agendador', () => {
+    const env = { AGENDADOR_TOKEN: 'abc123' };
+    assert.equal(status.origemDoPedido(url, req({ 'X-Agendador-Token': 'abc123' }), env), 'agendador');
+    assert.equal(status.origemDoPedido(url, req({ 'X-Agendador-Token': 'abc124' }), env), 'pedido manual');
+    assert.equal(status.origemDoPedido(url, req(), env), 'pedido manual');
+  });
+
+  test('as outras origens não mudam', () => {
+    assert.equal(status.origemDoPedido(new URL('https://x/api/status?source=gha-cron'), req(), {}), 'cron do GitHub');
+    assert.equal(status.origemDoPedido(new URL('https://x/api/status?varrer'), req(), {}), 'pedido manual');
+    assert.equal(status.origemDoPedido(new URL('https://x/api/status'), req(), {}), null);
+  });
+
+  test('tokenConfere', () => {
+    assert.equal(status.tokenConfere('a', 'a'), true);
+    assert.equal(status.tokenConfere('a', 'ab'), false);
+    assert.equal(status.tokenConfere(null, 'a'), false);
+    assert.equal(status.tokenConfere('', ''), false);
   });
 });
