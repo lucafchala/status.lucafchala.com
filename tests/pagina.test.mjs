@@ -172,3 +172,8 @@ describe('app.js: a tradução t() não é sombreada', () => {
     assert.equal((js.match(/\bfunction t\(/g) || []).length, 1);
   });
 });
+
+test('/api/status não manda CORS: outro site lê o /api/resumo, nunca o que varre (#57)', () => {
+  const src = readFileSync(new URL('../functions/api/status.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(src, /Access-Control-Allow-Origin/);
+});
