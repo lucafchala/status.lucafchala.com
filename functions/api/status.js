@@ -56,11 +56,22 @@ const SEVERITY_LABEL = { critico: 'CRÍTICO', atencao: 'ATENÇÃO', recuperado: 
 // Só custa subrequest quando a primeira falha; resposta HTTP, qualquer que seja
 // o código, é resposta e não é repetida.
 const RETRY_TIMEOUT_MS = 5000;
+// As sondas se identificam (13/12/2026). Sem User-Agent, cada varredura que
+// abria entrenos2026.com contava como uma pessoa abrindo a galeria do álbum
+// nas métricas do fotos; com este nome, o fotos a reconhece como robô
+// (ROBO_UA_RE lá) e não conta. Cabeçalho que o chamador já mandou fica.
+export const UA_STATUS = 'lucafchala-status/1.0 (+https://status.lucafchala.com)';
+function comUA(opts) {
+  const headers = new Headers(opts.headers || {});
+  if (!headers.has('User-Agent')) headers.set('User-Agent', UA_STATUS);
+  return { ...opts, headers };
+}
 async function fetchSvc(url, opts = {}) {
+  const o = comUA(opts);
   try {
-    return await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(TIMEOUT_MS), ...opts });
+    return await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(TIMEOUT_MS), ...o });
   } catch {
-    return fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(RETRY_TIMEOUT_MS), ...opts });
+    return fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(RETRY_TIMEOUT_MS), ...o });
   }
 }
 
