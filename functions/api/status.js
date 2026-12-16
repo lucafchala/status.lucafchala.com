@@ -17,13 +17,14 @@ import { LATENCY_KEY, readLatency, trimLatency, shouldSample, buildSample } from
 import { lerRetrato, tomarVez, gravarVarredura, marcarAgendador, lerEstado, gravarEstado, RETRATO_TTL_MS } from './retrato.js';
 
 const TIMEOUT_MS  = 10000;
-const DEGRADED_MS = 2500;
-// fotos is the most-used service in the suite, so its primary probe holds it
-// to a tighter latency SLA than everything else instead of sharing DEGRADED_MS.
-const FOTOS_DEGRADED_MS = 1500;
-// A KV read from inside the worker that takes longer than this is a warning —
-// every page render reads KV, so sustained latency here is felt site-wide.
-const KV_LATENCY_BUDGET_MS = 400;
+// Lentidão não é defeito (16/12/2026). A sonda roda de um colo da Cloudflare
+// e mede TLS novo + isolate frio + cache vazio: leituras de 1,6–3 s num site
+// que responde em 0,3–0,9 s de fora aconteciam sozinhas, duravam uma varredura
+// e viravam dois e-mails (caiu/voltou) e a página inteira amarela. O que a
+// lentidão tem de ser é *visível* (rt, tendência, barras), não "degradado".
+// Só passa a degradado a resposta que, mesmo numa segunda tentativa, fica perto
+// do timeout: aí o visitante já está vendo o site travar.
+export const LENTO_GRAVE_MS = 8000;
 // RFC 9116 security.txt should never be within two weeks of its Expires — a
 // scanner would flag it, so we flag it first.
 const SECTXT_SOON_MS = 14 * 86400_000;
@@ -33,8 +34,6 @@ const SECTXT_SOON_MS = 14 * 86400_000;
 // redirect. So age is reported as information and only the unambiguous breakage
 // (an empty collection, or a timestamp in the future) is flagged.
 const FRESHNESS_STALE_MS = 30 * 86400_000;
-// Resend answering slower than this means alert delivery is already at risk.
-const RESEND_BUDGET_MS = 3000;
 
 const RANK = { up: 0, degraded: 1, down: 2 };
 function worst(a, b) { return RANK[a] >= RANK[b] ? a : b; }
@@ -86,7 +85,10 @@ function netDetail(e) {
 // a service's `checks` can reuse the already-fetched homepage body instead of
 // re-fetching the same URL — e.g. fotos' gallery-depth check below. Undefined
 // when the body was never read (4xx/5xx short-circuit, or a network error).
-async function probePrimary(url, marker, degradedMs = DEGRADED_MS) {
+// Uma leitura acima de `graveMs` é confirmada antes de valer: a sonda repete
+// uma vez e fica com a melhor das duas. Só custa requisição quando já está
+// lenta, e não guarda estado (zero escrita de KV).
+export async function probePrimary(url, marker, { graveMs = LENTO_GRAVE_MS, confirmar = true } = {}) {
   const start = Date.now();
   try {
     const res = await fetchSvc(url);
@@ -95,7 +97,11 @@ async function probePrimary(url, marker, degradedMs = DEGRADED_MS) {
     if (code >= 500) { res.body?.cancel(); return { status: 'down', statusCode: code, rt, detail: `HTTP ${code}` }; }
     if (code >= 400) { res.body?.cancel(); return { status: 'degraded', statusCode: code, rt, detail: `HTTP ${code}` }; }
     const text = await res.text();
-    if (rt > degradedMs)                  return { status: 'degraded', statusCode: code, rt, detail: `resposta lenta (${rt}ms)`, text };
+    if (rt > graveMs && confirmar) {
+      const outra = await probePrimary(url, marker, { graveMs, confirmar: false });
+      return outra.rt < rt ? outra : { status: 'degraded', statusCode: code, rt, detail: `resposta muito lenta (${rt}ms)`, text };
+    }
+    if (rt > graveMs)                     return { status: 'degraded', statusCode: code, rt, detail: `resposta muito lenta (${rt}ms)`, text };
     if (text.length < 200)                return { status: 'degraded', statusCode: code, rt, detail: 'resposta vazia', text };
     if (marker && !text.includes(marker)) return { status: 'degraded', statusCode: code, rt, detail: 'conteúdo esperado ausente', text };
     return { status: 'up', statusCode: code, rt, detail: '', text };
@@ -133,7 +139,6 @@ async function probeAcesso(url) {
     const rt = Date.now() - start;
     res.body?.cancel();
     const v = avaliarAcesso(res, url);
-    if (v.status === 'up' && rt > DEGRADED_MS) return { status: 'degraded', statusCode: res.status, rt, detail: `resposta lenta (${rt}ms)` };
     return { ...v, statusCode: res.status, rt };
   } catch (e) {
     return { status: 'down', statusCode: null, rt: Date.now() - start, detail: netDetail(e) };
@@ -292,7 +297,6 @@ async function checkResend(label, env) {
 
     if (!entry)                      return { label, status: 'degraded', detail: `domínio ${domain} não cadastrado na Resend` };
     if (entry.status !== 'verified') return { label, status: 'degraded', detail: `domínio ${domain} não verificado (${entry.status || 'desconhecido'})` };
-    if (rt > RESEND_BUDGET_MS)       return { label, status: 'degraded', detail: `API lenta (${rt}ms)` };
     return { label, status: 'up', detail: `${domain} verificado · ${rt}ms` };
   } catch (e) {
     // Não alcançar a API da Resend daqui não prova que o status caiu nem que
@@ -343,8 +347,6 @@ export function healthInfra(label, h) {
 
   const issues = [];
   if (j.d1 === 'down')                                          issues.push('D1 (consentimento) indisponível');
-  if (typeof j.kvLatencyMs === 'number' && j.kvLatencyMs > KV_LATENCY_BUDGET_MS) issues.push(`KV lento (${j.kvLatencyMs}ms)`);
-  if (typeof j.d1LatencyMs === 'number' && j.d1 === 'ok' && j.d1LatencyMs > 1000) issues.push(`D1 lento (${j.d1LatencyMs}ms)`);
   if (j.cron && j.cron.stale === true)                          issues.push(`cron parado (${j.cron.ageHours}h sem rodar)`);
   // Unlike freshness elsewhere (age alone isn't a failure), a photography
   // business's gallery legitimately hitting zero events is as unambiguous a
@@ -831,10 +833,6 @@ export const SERVICES = [
     // the worst of all of them, and every failure is named — so nothing breaks
     // on fotos without showing up here first.
     name: 'Fotos', url: 'https://fotos.lucafchala.com', marker: 'fotos',
-    // Tighter latency SLA than the rest of the suite (see FOTOS_DEGRADED_MS) —
-    // it's the most-used service, so it's held to a stricter bar, not just a
-    // deeper one.
-    degradedMs: FOTOS_DEGRADED_MS,
     checks: (b, env, primary, anterior) => {
       // Sondas PROFUNDAS (healthz e página de evento) pelo workers.dev; o
       // domínio próprio fica para o que o visitante vê — a sonda principal,
@@ -1052,7 +1050,7 @@ async function checkVigia(svc, env) {
 
 async function checkService(svc, env, anterior) {
   if (svc.vigia) return checkVigia(svc, env);
-  const primary = svc.acesso ? await probeAcesso(svc.url) : await probePrimary(svc.url, svc.marker, svc.degradedMs);
+  const primary = svc.acesso ? await probeAcesso(svc.url) : await probePrimary(svc.url, svc.marker);
   let lista = [];
   try { lista = svc.checks ? svc.checks(svc.url, env, primary, anterior) : []; }
   catch (e) { console.error('checks lançou', svc.name, e); lista = [Promise.resolve({ label: 'verificações', ...ERRO_INTERNO })]; }
