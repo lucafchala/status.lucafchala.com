@@ -25,6 +25,7 @@ const SERVICES = [
   { name: 'RG',                  url: 'https://rg.lucafchala.com',              group: 'apps' },
   { name: 'Pays',                url: 'https://pays.lucafchala.com',            group: 'apps' },
   { name: 'Treino',              url: 'https://treino.lucafchala.com',          group: 'apps' },
+  { name: 'Hevy',                url: 'https://hevy.lucafchala.com',            group: 'apps' },
   // Sem URL: a página não mostra nenhum endereço do homelab, só o nome e o
   // estado que o vigia dele (homelab-watchdog) mediu.
   { name: 'Homelab',             url: '',                                       group: 'infra' },

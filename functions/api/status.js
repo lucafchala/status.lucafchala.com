@@ -985,6 +985,21 @@ export const SERVICES = [
     name: 'Treino', url: 'https://treino.lucafchala.com', marker: 'Hevy',
   },
   {
+    // Um Worker (hevy-deload-planner): serve o site estático (hub em / e o
+    // Deload Planner em /deload/) e faz proxy de /v1/* para a API do Hevy. O
+    // marcador é o título do hub. As três linhas cobrem o que o Worker faz e a
+    // página sozinha não prova: o /healthz (código do Worker), a ferramenta em
+    // si e o proxy. O proxy é sondado SEM chave de propósito: o Worker responde
+    // 401 por conta própria, antes de falar com o Hevy — nenhuma requisição
+    // sai para a API deles, e não há segredo aqui.
+    name: 'Hevy', url: 'https://hevy.lucafchala.com', marker: 'Hevy tools',
+    checks: (b) => [
+      checkStatusCode('saúde (/healthz)', b + '/healthz', 200),
+      checkContent('Deload Planner (/deload/)', b + '/deload/', { contentType: 'text/html', marker: 'Deload Planner' }),
+      checkStatusCode('proxy /v1 exige chave (401)', b + '/v1/workouts', 401),
+    ],
+  },
+  {
     // The dashboard monitors itself: its own /api/healthz exposes whether the
     // STATUS_KV binding, the Resend key, and the admin recipient are present —
     // the exact config drift that silently breaks alerting/subscriptions. (A
