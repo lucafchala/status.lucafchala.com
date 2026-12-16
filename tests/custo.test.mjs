@@ -16,7 +16,7 @@ afterEach(() => { globalThis.fetch = realFetch; });
 
 const MARCAS = [
   'Luca', 'Radio', 'fotos', 'Painel', 'Paste', 'url.lucafchala.com', 'Chaves',
-  'Acesso restrito', 'subs', 'Hevy', 'monitoramento de serviços', 'data-title="', 'drive-turnstile',
+  'Acesso restrito', 'subs', 'Hevy', 'Hevy tools', 'Deload Planner', 'monitoramento de serviços', 'data-title="', 'drive-turnstile',
   'rem-turnstile', 'property="og:title"', 'cf-turnstile', 'Termos de Uso', 'Política de Privacidade', '<svg',
 ].join(' ');
 const HTML = `<html>${MARCAS} ${'x'.repeat(300)}</html>`;
@@ -59,6 +59,9 @@ function mundo(versaoId = 'v1', { dominio403 = false } = {}) {
       return new Response(null, { status: 302, headers: { location: 'https://equipe.cloudflareaccess.com/cdn-cgi/access/login/fotos.lucafchala.com?redirect_url=%2Fdashboard' } });
     }
     if (url.pathname === '/proof-of-ownership.txt') return new Response('Luca Ferriani Chala '.repeat(5));
+    // Hevy: o Worker responde o /healthz e o 401 do proxy por conta própria.
+    if (url.host === 'hevy.lucafchala.com' && url.pathname === '/healthz') return new Response('ok', { headers: { 'content-type': 'text/plain' } });
+    if (url.host === 'hevy.lucafchala.com' && url.pathname === '/v1/workouts') return new Response('Missing api-key or Authorization header', { status: 401 });
     return html();
   };
   return {
@@ -145,13 +148,23 @@ describe('custo de uma varredura', () => {
     assert.equal(m.para('fotos.lucafchala.com/api/healthz'), 0);
   });
 
-  test('subrequests por varredura, no total: 42 → 25 depois da primeira (entrenos2026.com: +1; teto do Workers: 50)', async () => {
+  test('subrequests por varredura, no total: 43 → 28 depois da primeira (hevy.lucafchala.com: +4; teto do Workers: 50)', async () => {
     const m = mundo();
     const p1 = await status.varrer({});
-    assert.ok(m.idas.length <= 42, `primeira: ${m.idas.length} fetch`);
+    assert.ok(m.idas.length <= 43, `primeira: ${m.idas.length} fetch`);
     m.idas.length = 0;
     await status.varrer({}, p1);
-    assert.ok(m.idas.length <= 25, `${m.idas.length} fetch`);
+    assert.ok(m.idas.length <= 28, `${m.idas.length} fetch`);
+  });
+
+  test('Hevy: quatro idas por varredura (página, /healthz, /deload/ e o 401 do proxy), nenhuma para a API do Hevy', async () => {
+    const m = mundo();
+    const p = await status.varrer({});
+    assert.equal(m.para('hevy.lucafchala.com'), 4);
+    assert.equal(m.para('api.hevyapp.com'), 0, 'a sonda do proxy é sem chave: o Worker responde o 401 sozinho');
+    const hevy = p.services.find((s) => s.name === 'Hevy');
+    assert.equal(hevy.status, 'up', JSON.stringify(hevy.problems));
+    assert.deepEqual(hevy.checks.map((c) => c.label), ['disponibilidade', 'saúde (/healthz)', 'Deload Planner (/deload/)', 'proxy /v1 exige chave (401)']);
   });
 });
 
