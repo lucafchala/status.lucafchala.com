@@ -21,6 +21,20 @@ const HEADERS = ler('_headers');
 
 const semComentarios = (js) => js.split('\n').filter((l) => !l.trim().startsWith('//')).join('\n');
 
+// Falha calada: nada quebra na tela, só o leitor de tela lê errado.
+describe('rótulos para leitor de tela', () => {
+  test('toda imagem com papel de img nasce com rótulo', () => {
+    assert.doesNotMatch(HTML, /role="img"[^>]*aria-label=""/);
+  });
+  test('o botão de idioma diz no rótulo o texto que mostra (WCAG 2.5.3)', () => {
+    const pares = [...JS.matchAll(/lang_btn: '(\w+)', lang_aria: '([^']+)'/g)];
+    assert.equal(pares.length, 2);
+    for (const [, texto, rotulo] of pares) assert.ok(rotulo.startsWith(texto), rotulo);
+    const [, rotulo, texto] = HTML.match(/id="btn-lang"[^>]*aria-label="([^"]+)"[^>]*>([^<]+)</);
+    assert.ok(rotulo.startsWith(texto), rotulo);
+  });
+});
+
 describe('página estática × CSP estrita', () => {
   test('a CSP não tem unsafe-inline nem origem de terceiro', () => {
     const csp = HEADERS.match(/^\s+Content-Security-Policy:\s*(.+)$/m)[1];
