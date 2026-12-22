@@ -161,6 +161,29 @@ describe('envio', () => {
     assert.equal(kv._store.has('alert_pending'), false, 'fila limpa depois do envio');
   });
 
+  test('Resend que não responde: o envio desiste e a queda fica na fila', async () => {
+    const kv = fakeKV({ last_status: JSON.stringify({ Mudo: 'up' }) });
+    const real = AbortSignal.timeout;
+    AbortSignal.timeout = () => real.call(AbortSignal, 20);
+    // Como o fetch de verdade: só termina se alguém abortar.
+    const m = mundo();
+    const base = globalThis.fetch;
+    globalThis.fetch = (input, init = {}) => (String(input) === 'https://api.resend.com/emails/batch'
+      ? new Promise((_, rej) => init.signal?.addEventListener('abort', () => rej(init.signal.reason)))
+      : base(input, init));
+    try {
+      const fim = await Promise.race([
+        status.detectAndNotify(ENV(kv), [svc('Mudo', 'down')], ORIGIN).then(() => 'terminou'),
+        new Promise((r) => setTimeout(r, 1000, 'preso')),
+      ]);
+      assert.equal(fim, 'terminou');
+      assert.ok(kv._store.has('alert_pending'), 'last_status já avançou: sem a fila o aviso se perderia');
+    } finally { AbortSignal.timeout = real; }
+    globalThis.fetch = base; clock += 10 * 60_000;
+    await status.detectAndNotify(ENV(kv), [svc('Mudo', 'down')], ORIGIN);
+    assert.equal(m.lotes.length, 1);
+  });
+
   test('a fila desiste depois de algumas tentativas', async () => {
     const kv = fakeKV({ last_status: JSON.stringify({ Dash: 'up' }) });
     const m = mundo({ resend: () => new Response('bad', { status: 422 }) });
@@ -406,6 +429,45 @@ describe('inscrição com confirmação (double opt-in)', () => {
     assert.equal(lista[0].token, u.searchParams.get('token'));
     assert.match(mails.at(-1).subject, /confirmada/);
     assert.ok(mails.at(-1).headers['List-Unsubscribe']);
+  });
+
+  test('Resend inalcançável ou mudo: erro claro, e o pendente não bloqueia a nova tentativa', async () => {
+    const real = AbortSignal.timeout;
+    AbortSignal.timeout = () => real.call(AbortSignal, 20);
+    try {
+      for (const falha of [
+        async () => { throw new TypeError('fetch failed'); },
+        (_, init) => new Promise((_ok, rej) => init.signal?.addEventListener('abort', () => rej(init.signal.reason))),
+      ]) {
+        const kv = fakeKV();
+        globalThis.fetch = falha;
+        const pedido = new Request(ORIGIN + '/api/subscribe', { method: 'POST', headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '203.0.113.77' }, body: JSON.stringify({ email: 'caiu@x.co' }) });
+        const res = await Promise.race([
+          subscribe.onRequestPost({ request: pedido, env: ENV(kv) }),
+          new Promise((r) => setTimeout(r, 1000, { status: 'preso' })),
+        ]);
+        assert.equal(res.status, 502);
+        assert.deepEqual([...kv._store.keys()].filter((k) => k.startsWith('pending_sub:')), []);
+      }
+    } finally { AbortSignal.timeout = real; }
+  });
+
+  test('confirmar não fica preso num Resend mudo: a inscrição vale e a página sai', async () => {
+    const kv = fakeKV({ subscribers: '[]' });
+    let link = null;
+    globalThis.fetch = async (_u, init) => { link = JSON.parse(init.body).html.match(/href="([^"]+api\/confirm[^"]+)"/)[1].replace(/&amp;/g, '&'); return new Response('{}'); };
+    await subscribe.onRequestPost({ request: post({ email: 'mudo@x.co' }), env: ENV(kv) });
+    const real = AbortSignal.timeout;
+    AbortSignal.timeout = () => real.call(AbortSignal, 20);
+    globalThis.fetch = (_, init) => new Promise((_ok, rej) => init.signal?.addEventListener('abort', () => rej(init.signal.reason)));
+    try {
+      const res = await Promise.race([
+        confirm.onRequestPost({ request: new Request(`${ORIGIN}/api/confirm`, { method: 'POST', body: new URL(link).searchParams }), env: ENV(kv) }),
+        new Promise((r) => setTimeout(r, 1000, 'preso')),
+      ]);
+      assert.notEqual(res, 'preso');
+      assert.equal(JSON.parse(kv._store.get('subscribers')).length, 1);
+    } finally { AbortSignal.timeout = real; }
   });
 
   test('token errado não confirma nada', async () => {

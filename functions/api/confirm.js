@@ -78,6 +78,8 @@ export async function onRequestPost({ request, env }) {
         },
         html: welcomeHtml(unsubUrl),
       }),
+      // A inscrição já está gravada: um Resend mudo não pode segurar a página.
+      signal: AbortSignal.timeout(10_000),
     }).then((r) => { if (!r.ok) console.error('welcome email failed', r.status); })
       .catch((e) => console.error('welcome email failed', e));
   }

@@ -28,6 +28,7 @@ The ecosystem's status page: a static page plus Cloudflare Pages Functions that 
   - the cooldown is written only after Resend accepts at least one batch;
   - batches of ≤ 100, spaced ~600 ms apart; a refused batch is retried for **its recipients only** (`dest` in `alert_pending`), never the whole list — `tests/alertas.test.mjs` (#56);
   - `cota ·` / `TLS ·` rows go only to `NOTIFY_TO`;
+  - every call to Resend carries `AbortSignal.timeout`: without it a silent Resend loses the alert, since `last_status` has already advanced;
   - never let a client request shape an email.
 - **Public endpoints don't leak internals.** No binding names or subscriber counts in `/api/status`, `/api/healthz` (detail only with `X-Status-Token` = `STATUS_ADMIN_TOKEN`) or `/api/subscribe` errors. Raw upstream errors go to `console.error`.
 - **D1 storage is a size, not a flow.** `usage.d1Storage` (quota `d1Storage`, 5 GB) comes from `d1StorageAdaptiveGroups` (`max { databaseSizeBytes }`, dimensions `databaseId`, `date`), separate from the rows query: per database, the size on the most recent date of a 3‑day window, summed across databases (`somaTamanhoD1` in `quota-stats.js`). Never sum the series, and no data (empty or GraphQL error, listed in `errors[]` as `D1 storage`) stays `unknown`, never 0. It sat unfilled for months and showed "sem dados" without anyone noticing; `tests/d1-armazenamento.test.mjs` pins it.

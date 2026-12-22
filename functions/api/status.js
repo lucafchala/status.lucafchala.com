@@ -1696,6 +1696,7 @@ async function sendAlerts(env, changes, soPara = null) {
         method: 'POST',
         headers: { Authorization: `Bearer ${RESEND_API_KEY}`, 'Content-Type': 'application/json' },
         body: JSON.stringify(lote),
+        signal: AbortSignal.timeout(RESEND_TIMEOUT_MS),
       });
     } catch (e) {
       console.error(`status alert batch ${i / RESEND_BATCH_MAX + 1} failed`, e);
@@ -1716,6 +1717,10 @@ async function sendAlerts(env, changes, soPara = null) {
 
 const RESEND_BATCH_MAX = 100;
 const RESEND_PAUSA_MS = 600;
+// Sem prazo, um Resend que aceita a conexão e não responde prendia a varredura
+// até a Cloudflare matar o waitUntil: nem e-mail, nem fila — e o last_status já
+// tinha avançado, então ninguém mais avisava.
+const RESEND_TIMEOUT_MS = 10_000;
 
 function buildAlert(changes) {
   // Worst-first: when several services change at once the mail already batches
