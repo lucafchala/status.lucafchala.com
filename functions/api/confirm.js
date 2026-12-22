@@ -113,10 +113,11 @@ function page({ state, email = '', id = '', token = '' }, status = 200) {
       '<p class="msg">Link inválido, expirado (vale 24 horas) ou já utilizado. Peça um novo na página de status.</p>'],
   }[state];
 
-  return new Response(`<!DOCTYPE html><html lang="pt-BR" data-theme="dark"><head>
+  return new Response(`<!DOCTYPE html><html lang="pt-BR"><head>
   <meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
   <title>${T[0]} — status.lucafchala.com</title>
-  <meta name="theme-color" content="#0d0c0a"/>
+  <meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)"/>
+  <meta name="theme-color" content="#f0ece8" media="(prefers-color-scheme: light)"/>
   <meta name="robots" content="noindex,nofollow"/>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml"/>
   <link rel="stylesheet" href="/cancelar.css"/>

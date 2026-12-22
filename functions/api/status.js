@@ -1363,7 +1363,8 @@ function isOwnerOnlyName(name) { return OWNER_ONLY_PREFIXES.some((p) => name.sta
 
 // `DB` (o retrato em D1): last_status e history moram lá (#55). Sem ele, no KV
 // como sempre. O resto (cooldown, fila de envio) segue no KV: só é escrito
-// quando um e-mail sai ou falha, e o cooldown de 1 h já põe teto nisso.
+// quando um e-mail sai ou falha, e o cooldown de 1 h já põe teto nisso. O
+// alerta que o cooldown adiou (`alert_adiado`) também mora no D1.
 export async function detectAndNotify(env, services, origin, { latenciaNoD1 = false, DB = null } = {}) {
   const KV = env.STATUS_KV;
   if (!KV) return;
@@ -1539,12 +1540,34 @@ export async function detectAndNotify(env, services, origin, { latenciaNoD1 = fa
     pending.push(c);
   }
 
+  // O cooldown adia, não apaga. A segunda queda dentro da hora ficava calada
+  // para sempre: o último e-mail dizia RECUPERADO e o serviço podia passar o
+  // dia fora do ar, porque sem transição nova nada mais alertava. Agora ela
+  // espera aqui (no D1, para um serviço que oscila seguir custando zero escrita
+  // de KV) e sai quando o cooldown acaba, se ainda for verdade.
+  const adiadosAntes = await lerAdiados(DB, KV);
+  const adiados = [];
   const candidates = [];
   for (const t of transitions) {
     if (SEVERITY_RANK[t.severity] < floor) continue;
-    if (await emCooldown(t.name, t.to)) continue;
     const s = current[t.name];
-    candidates.push({ ...t, url: s ? s.url : '', ownerOnly: isOwnerOnlyName(t.name), attempts: 0 });
+    const c = { ...t, url: s ? s.url : '', ownerOnly: isOwnerOnlyName(t.name), attempts: 0 };
+    if (!await emCooldown(t.name, t.to)) { candidates.push(c); continue; }
+    // Voltou ao que o último e-mail já dizia: não há nada a contar depois.
+    const avisado = adiadosAntes.find((a) => a.name === t.name)?.avisado ?? t.from;
+    if (avisado !== t.to) adiados.push({ ...c, avisado });
+  }
+  for (const a of adiadosAntes) {
+    if (transitions.some((t) => t.name === a.name)) continue;
+    // Sem leitura nesta varredura não é "deixou de ser verdade": espera.
+    if (!current[a.name]) { if (semDados.some((s) => s.name === a.name)) adiados.push(a); continue; }
+    if (current[a.name].status !== a.to) continue;
+    if (await emCooldown(a.name, a.to)) adiados.push(a);
+    else candidates.push(a);
+  }
+  if (JSON.stringify(adiados) !== JSON.stringify(adiadosAntes)) {
+    try { await gravarEstado(DB, KV, ADIADOS_KEY, JSON.stringify(adiados)); }
+    catch (e) { console.error('alert_adiado write failed', e); }
   }
   const changes = [...candidates, ...pending];
   if (changes.length === 0) {
@@ -1606,6 +1629,17 @@ export async function detectAndNotify(env, services, origin, { latenciaNoD1 = fa
   if (retry.length || fila.length) await writePending(KV, retry);
 }
 
+const ADIADOS_KEY = 'alert_adiado';
+async function lerAdiados(DB, KV) {
+  try {
+    const l = JSON.parse(await lerEstado(DB, KV, ADIADOS_KEY) || '[]');
+    return Array.isArray(l) ? l.filter((c) => c && typeof c.name === 'string' && typeof c.to === 'string') : [];
+  } catch (e) { console.error('alert_adiado: leitura falhou', e); return []; }
+}
+
+// No `dest` da fila, no lugar dos endereços: "todos os inscritos", para quando
+// a lista não pôde ser lida e não se sabe quem ficou de fora.
+const INSCRITOS = '*inscritos';
 const MAX_ALERT_ATTEMPTS = 3;
 const PENDING_KEY = 'alert_pending';
 const PENDING_TTL_S = 6 * 3600;
@@ -1635,8 +1669,14 @@ async function writePending(KV, list) {
 async function sendAlerts(env, changes, soPara = null) {
   const { RESEND_API_KEY, NOTIFY_TO, NOTIFY_FROM = 'status@lucafchala.com', STATUS_KV: KV } = env;
 
+  // Lista ilegível não é lista vazia: o dono é avisado já, e os inscritos ficam
+  // devendo na fila. Antes o alerta saía só para o dono e contava como enviado.
   let subscribers = [];
-  try { subscribers = JSON.parse(await KV.get('subscribers') || '[]') || []; } catch { subscribers = []; }
+  let ilegivel = false;
+  try { subscribers = JSON.parse(await KV.get('subscribers') || '[]') || []; } catch (e) {
+    ilegivel = true;
+    console.error('subscribers: leitura falhou', e);
+  }
   if (!Array.isArray(subscribers)) subscribers = [];
 
   // Cota e TLS vão só para o dono; o resto, para todos. Um inscrito sem nada
@@ -1646,8 +1686,10 @@ async function sendAlerts(env, changes, soPara = null) {
   let recipients = [...new Set([NOTIFY_TO, ...subEmails])].filter(Boolean);
   // Reenvio de um lote recusado: só quem ficou de fora. Quem se descadastrou
   // nesse meio-tempo cai aqui também, porque não está mais em `subscribers`.
-  if (soPara) recipients = recipients.filter((e) => soPara.has(e));
-  if (!recipients.length) return { enviados: 0, recusados: [] };
+  if (soPara) recipients = recipients.filter((e) => soPara.has(e) || (soPara.has(INSCRITOS) && e !== NOTIFY_TO));
+  const devendo = !ilegivel || !publicChanges.length ? []
+    : soPara ? [...soPara].filter((e) => e !== NOTIFY_TO) : [INSCRITOS];
+  if (!recipients.length) return { enviados: 0, recusados: devendo };
   const bySub = new Map(subscribers.filter((s) => s && s.email).map((s) => [s.email, s]));
 
   const ownerMail = buildAlert(changes);
@@ -1712,7 +1754,7 @@ async function sendAlerts(env, changes, soPara = null) {
       for (const m of lote) recusados.push(m.to[0]);
     }
   }
-  return { enviados, recusados };
+  return { enviados, recusados: [...recusados, ...devendo] };
 }
 
 const RESEND_BATCH_MAX = 100;

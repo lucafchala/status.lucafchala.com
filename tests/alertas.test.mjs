@@ -64,7 +64,7 @@ describe('cooldown por serviço e destino', () => {
     await status.detectAndNotify(ENV(kv), [svc('Paste', 'up')], ORIGIN);
     clock += 5 * 60_000;
     await status.detectAndNotify(ENV(kv), [svc('Paste', 'down')], ORIGIN);
-    assert.equal(m.lotes.length, 2, 'queda + recuperação; a segunda queda na mesma hora fica no cooldown');
+    assert.equal(m.lotes.length, 2, 'queda + recuperação; a segunda queda na mesma hora espera o cooldown');
     assert.match(m.lotes[1][0].subject, /RECUPERADO/);
   });
 
@@ -75,6 +75,73 @@ describe('cooldown por serviço e destino', () => {
     clock += 60_000;
     await status.detectAndNotify(ENV(kv), [svc('Keys', 'down')], ORIGIN);
     assert.equal(m.lotes.length, 2);
+  });
+});
+
+describe('o cooldown adia, não apaga', () => {
+  // O KV de verdade expira a chave em 1 h; o falso, não.
+  const expira = (kv, nome, to) => kv._store.delete(`notify_sent:${nome}:${to}`);
+  const passo = async (kv, nome, st, min, DB) => { clock += min * 60_000; await status.detectAndNotify(ENV(kv), [svc(nome, st)], ORIGIN, { DB }); };
+
+  test('caiu de novo dentro da hora e ficou fora: o aviso sai quando o cooldown acaba, uma vez', async () => {
+    const kv = fakeKV({ last_status: JSON.stringify({ Volta: 'up' }) });
+    const DB = d1Sqlite();
+    const m = mundo();
+    await passo(kv, 'Volta', 'down', 0, DB);
+    await passo(kv, 'Volta', 'up', 10, DB);
+    const escritas = kv.writesOf('alert_pending') + kv.writesOf('alert_adiado');
+    await passo(kv, 'Volta', 'down', 10, DB);
+    await passo(kv, 'Volta', 'down', 10, DB);
+    assert.equal(m.lotes.length, 2, 'ainda no cooldown');
+    assert.equal(kv.writesOf('alert_pending') + kv.writesOf('alert_adiado'), escritas, 'com D1, adiar não custa KV');
+    expira(kv, 'Volta', 'down');
+    await passo(kv, 'Volta', 'down', 31, DB);
+    assert.equal(m.lotes.length, 3);
+    assert.match(m.lotes[2][0].subject, /CRÍTICO/);
+    await passo(kv, 'Volta', 'down', 10, DB);
+    assert.equal(m.lotes.length, 3, 'avisado uma vez só');
+    // E a recuperação dela também chega, mesmo com o "recuperado" anterior recente.
+    expira(kv, 'Volta', 'up');
+    await passo(kv, 'Volta', 'up', 10, DB);
+    assert.match(m.lotes[3][0].subject, /RECUPERADO/);
+  });
+
+  test('voltou antes de o cooldown acabar: não há o que contar', async () => {
+    const kv = fakeKV({ last_status: JSON.stringify({ Pisca: 'up' }) });
+    const m = mundo();
+    for (const st of ['down', 'up', 'down', 'up']) await passo(kv, 'Pisca', st, 10);
+    expira(kv, 'Pisca', 'up'); expira(kv, 'Pisca', 'down');
+    await passo(kv, 'Pisca', 'up', 90);
+    assert.equal(m.lotes.length, 2, 'nem a queda que passou, nem um segundo RECUPERADO');
+    assert.equal(kv._store.get('alert_adiado'), '[]');
+  });
+
+  test('sem leitura (unknown) a queda adiada espera, não some', async () => {
+    const kv = fakeKV({ last_status: JSON.stringify({ Calado: 'up' }) });
+    const m = mundo();
+    for (const st of ['down', 'up', 'down', 'unknown']) await passo(kv, 'Calado', st, 10);
+    expira(kv, 'Calado', 'down');
+    await passo(kv, 'Calado', 'down', 60);
+    assert.equal(m.lotes.length, 3);
+  });
+});
+
+describe('lista de inscritos ilegível', () => {
+  test('o dono é avisado já; os inscritos, quando a lista volta a ser lida', async () => {
+    const sub = { email: 'i@x.co', token: '00000000-2222-3333-4444-555555555555' };
+    const kv = fakeKV({ last_status: JSON.stringify({ Lista: 'up' }), subscribers: JSON.stringify([sub]) });
+    const get = kv.get; let fora = true;
+    kv.get = async (k) => { if (k === 'subscribers' && fora) throw new Error('KV fora'); return get(k); };
+    const m = mundo();
+    await status.detectAndNotify(ENV(kv), [svc('Lista', 'down')], ORIGIN);
+    assert.deepEqual(m.destinatarios(), ['dono@x.co']);
+    clock += 10 * 60_000;
+    await status.detectAndNotify(ENV(kv), [svc('Lista', 'down')], ORIGIN);
+    assert.deepEqual(m.destinatarios(), ['dono@x.co'], 'ainda ilegível: nada em dobro para o dono');
+    fora = false; clock += 10 * 60_000;
+    await status.detectAndNotify(ENV(kv), [svc('Lista', 'down')], ORIGIN);
+    assert.deepEqual(m.destinatarios(), ['dono@x.co', 'i@x.co']);
+    assert.equal(kv._store.has('alert_pending'), false);
   });
 });
 
