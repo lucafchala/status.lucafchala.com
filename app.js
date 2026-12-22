@@ -64,6 +64,7 @@ const S = {
     version: 'versão',
     no_data_bar: 'sem dado',
     available: (p) => `${p} disponível`,
+    available_in: (p, n, diario) => `${p} em ${n} ${diario ? 'd' : 'h'}`,
     uptime_aria: (p, rot) => `Uptime médio, ${rot}: ${p}`,
     uptime_hist: (n, diario) => `${n} ${diario ? 'd' : 'h'}`,
     uptime_avg: 'média',
@@ -134,6 +135,7 @@ const S = {
     version: 'version',
     no_data_bar: 'no data',
     available: (p) => `${p} available`,
+    available_in: (p, n, diario) => `${p} in ${n} ${diario ? 'd' : 'h'}`,
     uptime_aria: (p, rot) => `Average uptime, ${rot}: ${p}`,
     uptime_hist: (n, diario) => `${n} ${diario ? 'd' : 'h'}`,
     uptime_avg: 'average',
@@ -342,6 +344,9 @@ function esc(s) {
     .replace(/"/g, '&quot;').replace(/'/g, '&#x27;');
 }
 
+// Vírgula em português, ponto em inglês: a página misturava "4,9 %" e "1.9 MB".
+function dec(v) { return lang === 'en' ? String(v) : String(v).replace('.', ','); }
+
 function fmtNum(n) { return n == null ? '—' : n.toLocaleString(locale()); }
 
 function fmtBytes(n) {
@@ -349,7 +354,7 @@ function fmtBytes(n) {
   const units = ['B', 'KB', 'MB', 'GB'];
   let i = 0, v = n;
   while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
-  return (i === 0 || v >= 10 ? Math.round(v) : v.toFixed(1)) + ' ' + units[i];
+  return dec(i === 0 || v >= 10 ? Math.round(v) : v.toFixed(1)) + ' ' + units[i];
 }
 
 function fmtAge(ms) {
@@ -398,7 +403,7 @@ function tempoNoEstado(result) {
 function fmtPct(p) {
   if (p == null || !Number.isFinite(p)) return '—';
   const v = p === 100 ? '100' : p.toFixed(p >= 99.95 ? 3 : 2);
-  return (lang === 'en' ? v : v.replace('.', ',')) + ' %';
+  return dec(v) + ' %';
 }
 
 const FMT_HORA = { hour: '2-digit', minute: '2-digit' };
@@ -411,7 +416,7 @@ function timeTag(ms, texto) {
 
 function rtLabel(rt, status) {
   if (status === 'down' || rt == null) return '';
-  if (rt >= 1000) { const v = (rt / 1000).toFixed(1); return (lang === 'en' ? v : v.replace('.', ',')) + ' s'; }
+  if (rt >= 1000) return dec((rt / 1000).toFixed(1)) + ' s';
   return rt + ' ms';
 }
 
@@ -599,6 +604,11 @@ function renderBarras(barras) {
   if (legenda) {
     legenda.textContent = !barrasAtuais ? t('hist_unavailable')
       : diario ? t('legend_daily', n) : t('legend_hourly', n);
+    // No celular só cabem 30 dias (24 h): a legenda diz o que se vê.
+    if (barrasAtuais) {
+      legenda.innerHTML = `<span class="so-largo">${esc(legenda.textContent)}</span>` +
+        `<span class="so-estreito">${esc(diario ? t('legend_daily', 30) : t('legend_hourly', 24))}</span>`;
+    }
   }
   SERVICES.forEach((s, i) => {
     const el = document.getElementById(`barras-${i}`);
@@ -625,7 +635,9 @@ function renderBarras(barras) {
       ? `<span class="so-largo">${esc(t('days_ago', n))}</span><span class="so-estreito">${esc(t('days_ago', 30))}</span>`
       : `<span class="so-largo">${esc(t('hours_ago', n))}</span><span class="so-estreito">${esc(t('hours_ago', 24))}</span>`;
     if (fim) fim.textContent = diario ? t('today') : t('now');
-    if (up) up.textContent = pct == null ? t('no_data_yet') : t('available', fmtPct(pct));
+    // O número cobre todos os períodos com dado, não só os 30 dias que o
+    // celular mostra — e um serviço novo não tem 90 dias para contar.
+    if (up) up.textContent = pct == null ? t('no_data_yet') : t('available_in', fmtPct(pct), lista.length - conta.nd, diario);
   });
 }
 
@@ -969,7 +981,7 @@ function renderQuotas(data) {
     // Uma barra que não pinta nada lê como "sem dado"; consumo pequeno mas
     // real ganha um fio visível.
     const width = q.pct == null ? 0 : Math.min(100, q.pct > 0 ? Math.max(q.pct, 1.5) : 0);
-    const val = q.used == null ? t('st_unknown') : `${fmt(q.used)} / ${fmt(q.limit)}${q.pct != null ? ` · ${String(q.pct).replace('.', ',')} %` : ''}`;
+    const val = q.used == null ? t('st_unknown') : `${fmt(q.used)} / ${fmt(q.limit)}${q.pct != null ? ` · ${dec(q.pct)} %` : ''}`;
     return `
       <div class="quota">
         <span class="quota-label">${esc(q.label)}</span>
@@ -1011,8 +1023,8 @@ function detalheWorkers(data) {
           <tr>
             <th scope="row" title="${esc(w.script)}">${esc(w.script)}</th>
             <td>${fmtNum(w.requests)}</td>
-            <td class="${w.errosPct >= 5 ? 'down' : w.errosPct >= 1 ? 'degraded' : ''}">${fmtNum(w.errors)}${w.errosPct != null ? ` (${String(w.errosPct).replace('.', ',')} %)` : ''}</td>
-            <td>${w.cpuP50Ms == null ? '—' : String(w.cpuP50Ms).replace('.', ',')} / ${w.cpuP99Ms == null ? '—' : String(w.cpuP99Ms).replace('.', ',')} ms</td>
+            <td class="${w.errosPct >= 5 ? 'down' : w.errosPct >= 1 ? 'degraded' : ''}">${fmtNum(w.errors)}${w.errosPct != null ? ` (${dec(w.errosPct)} %)` : ''}</td>
+            <td>${w.cpuP50Ms == null ? '—' : dec(w.cpuP50Ms)} / ${w.cpuP99Ms == null ? '—' : dec(w.cpuP99Ms)} ms</td>
           </tr>`).join('')}
         </tbody>
       </table>`;
@@ -1031,7 +1043,7 @@ function detalheWorkers(data) {
       <div class="por-hora">
         <p class="por-hora-titulo">${esc(t('hourly_title', ph.script))}</p>
         <div class="barras curtas" role="img" aria-label="${esc(t('hourly_aria', ph.script, fmtNum(tot.r), fmtNum(tot.e), cpuMax))}">${barras}</div>
-        <p class="panel-empty">${esc(t('hourly_sum', fmtNum(tot.r), fmtNum(tot.e), lang === 'en' ? String(cpuMax) : String(cpuMax).replace('.', ',')))}</p>
+        <p class="panel-empty">${esc(t('hourly_sum', fmtNum(tot.r), fmtNum(tot.e), dec(cpuMax)))}</p>
       </div>`;
   }
   const dobj = data.durableObjects;
