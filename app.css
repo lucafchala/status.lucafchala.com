@@ -112,7 +112,10 @@ a:hover { color: var(--accent-forte); }
 }
 .marca em { font-style: italic; color: var(--accent); font-weight: 400; }
 .marca:hover { color: var(--text); }
-.marca-ponto { width: 10px; height: 10px; border-radius: 50%; background: var(--up); flex: none; }
+.marca-ponto { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); flex: none; }
+.marca-ponto.up { background: var(--up); }
+.marca-ponto.degraded { background: var(--degraded); }
+.marca-ponto.down { background: var(--down); }
 .topo-acoes { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 
 .btn {
@@ -160,6 +163,8 @@ a:hover { color: var(--accent-forte); }
 }
 .faixa-detalhe { font-size: 12px; color: var(--muted); margin-top: 4px; }
 .faixa-detalhe:empty { display: none; }
+.faixa-detalhe a { color: inherit; }
+.faixa-detalhe a:hover { color: var(--text); }
 .faixa.estado-up { background: var(--up-fundo); border-color: var(--up); }
 .faixa.estado-up .faixa-icone { background: var(--up); color: var(--bg); }
 .faixa.estado-degraded { background: var(--degraded-fundo); border-color: var(--degraded); }
@@ -182,7 +187,8 @@ a:hover { color: var(--accent-forte); }
 .grupo + .grupo { margin-top: 16px; }
 .grupo-titulo { font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); margin: 0 0 6px 2px; font-weight: 500; }
 .componentes { list-style: none; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); }
-.componente { padding: 14px 16px 12px; }
+.componente { padding: 14px 16px 12px; scroll-margin-top: 12px; }
+.componente:target { box-shadow: inset 3px 0 0 var(--accent); }
 .componente + .componente { border-top: 1px solid var(--border); }
 
 .comp-linha { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
@@ -341,7 +347,8 @@ a:hover { color: var(--accent-forte); }
 .anel svg { width: 100%; height: 100%; transform: rotate(-90deg); display: block; }
 .anel circle { fill: none; stroke-width: 9; }
 .anel-fundo { stroke: var(--nd); }
-.anel-valor { stroke: var(--muted); stroke-linecap: round; stroke-dasharray: 0 100; transition: stroke-dasharray 0.8s ease; }
+/* Sem dado fica invisível: a ponta redonda desenhava uma bolinha no topo. */
+.anel-valor { stroke: transparent; stroke-linecap: round; stroke-dasharray: 0 100; transition: stroke-dasharray 0.8s ease; }
 .anel.up .anel-valor { stroke: var(--up); }
 .anel.degraded .anel-valor { stroke: var(--degraded); }
 .anel.down .anel-valor { stroke: var(--down); }

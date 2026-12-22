@@ -83,6 +83,7 @@ const S = {
     no_data_yet: 'sem dados ainda',
     all_up: 'Todos os sistemas operacionais',
     n_checked: (n) => `${n} serviços verificados`,
+    see_service: 'ver o serviço',
     all_down: 'Interrupção generalizada',
     all_down_sub: 'nenhum serviço respondeu como deveria',
     n_bad: (n) => `${n} serviços com problema`,
@@ -152,6 +153,7 @@ const S = {
     no_data_yet: 'no data yet',
     all_up: 'All systems operational',
     n_checked: (n) => `${n} services checked`,
+    see_service: 'see the service',
     all_down: 'Widespread outage',
     all_down_sub: 'no service answered as expected',
     n_bad: (n) => `${n} services with problems`,
@@ -708,20 +710,44 @@ function updateBanner(results) {
   } else if (ruins.length === 1) {
     const r = ruins[0];
     estado = r.status; titulo = `${r.name} ${statusLabel(r.status)}${desde(r.name)}`;
-    detalhe = (r.problems && r.problems[0]) || '';
+    detalhe = [esc((r.problems && r.problems[0]) || ''), linkServico(r.name, t('see_service'))].filter(Boolean).join(' · ');
   } else {
     estado = ruins.some(r => r.status === 'down') ? 'down' : 'degraded';
     titulo = t('n_bad', ruins.length);
-    detalhe = ruins.map(r => `${r.name} ${statusLabel(r.status)}${desde(r.name)}`).join(' · ');
+    detalhe = ruins.map(r => linkServico(r.name, `${r.name} ${statusLabel(r.status)}${desde(r.name)}`)).join(' · ');
   }
   faixa.className = `faixa estado-${estado}`;
+  pintaPonto(estado);
   icone.textContent = estadoDe(estado).ic;
   text.textContent = titulo;
-  sub.textContent = detalhe;
+  sub.innerHTML = detalhe;
   anunciar(titulo);
 }
 
+// Com a página comprida, o nome na faixa leva à linha do serviço.
+function linkServico(nome, texto) {
+  const i = SERVICES.findIndex(s => s.name === nome);
+  return i < 0 ? esc(texto) : `<a href="#svc-${i}">${esc(texto)}</a>`;
+}
+
+// O ponto ao lado da marca repete a faixa: fixo no verde, ele dizia "tudo bem"
+// em cima de um serviço fora do ar.
+function pintaPonto(estado) {
+  const el = document.querySelector('.marca-ponto');
+  if (el) el.className = `marca-ponto ${estado}`;
+}
+
+// Nunca houve resposta: sem isto as linhas ficavam em "verificando" e os
+// incidentes em "carregando…" para sempre, como se algo ainda fosse chegar.
+function semRespostaAinda() {
+  showBannerUnknown();
+  SERVICES.forEach((s, i) => pintarEstado(document.getElementById(`lbl-${i}`), 'unknown'));
+  applyThirdParty(null);
+  renderIncidentes(null);
+}
+
 function showBannerUnknown() {
+  pintaPonto('unknown');
   document.getElementById('banner').className = 'faixa estado-unknown';
   document.getElementById('banner-icone').textContent = '?';
   document.getElementById('banner-text').textContent = t('no_answer');
@@ -1069,7 +1095,7 @@ async function runChecks(manual) {
       // Sem resposta NÃO é "tudo offline": as linhas mantêm o último estado
       // conhecido e a idade dele segue visível. Se nunca houve estado, a
       // faixa diz que não sabe — em vez de pintar treze serviços de vermelho.
-      if (ultimaVarredura == null) showBannerUnknown();
+      if (ultimaVarredura == null) semRespostaAinda();
     }
   }
 
@@ -1093,7 +1119,7 @@ async function runChecks(manual) {
       aplicarPainel(painel);
     } catch (e) {
       ok = false;
-      if (ultimaVarredura == null) showBannerUnknown();
+      if (ultimaVarredura == null) semRespostaAinda();
     }
   } else {
     await lerStatus();
@@ -1148,7 +1174,7 @@ function toggleLang() {
   resultados.forEach(r => updateServiceRow(SERVICES.findIndex(s => s.name === r.name), r));
   if (ultimoPainel) desenharPainel(ultimoPainel);
   if (resultados.length) updateBanner(resultados);
-  else if (ultimaVarredura == null && falhasSeguidas > 0) showBannerUnknown();
+  else if (ultimaVarredura == null && falhasSeguidas > 0) semRespostaAinda();
   const btn = document.getElementById('btn-refresh');
   if (btn && !checking) btn.textContent = t('refresh');
   const ok = document.getElementById('sub-ok-btn');
