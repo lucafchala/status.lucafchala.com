@@ -43,12 +43,15 @@ export function trimLatency(entries, now = Date.now()) {
     .slice(0, LATENCY_MAX);
 }
 
-export async function readLatency(KV) {
+// `estrito` é para quem vai gravar por cima: leitura que falhou não é série
+// vazia, e tratá-la assim trocava as 48 h por uma amostra só.
+export async function readLatency(KV, { estrito = false } = {}) {
   if (!KV) return [];
   try {
     const raw = await KV.get(LATENCY_KEY);
     return trimLatency(raw ? JSON.parse(raw) : []);
-  } catch {
+  } catch (e) {
+    if (estrito && !(e instanceof SyntaxError)) throw e;
     // Um valor corrompido não pode derrubar o endpoint junto: série vazia lê
     // como "ainda não há amostras", que é a interpretação segura.
     return [];

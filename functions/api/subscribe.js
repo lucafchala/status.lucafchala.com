@@ -256,24 +256,32 @@ export async function onRequestPost({ request, env }) {
   await KV.put(pendingKey(id), JSON.stringify({ email, token, at: new Date().toISOString() }), { expirationTtl: PENDING_TTL_S });
 
   const confirmUrl = `https://status.lucafchala.com/api/confirm?id=${id}&token=${token}`;
-  const emailRes = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${RESEND_API_KEY}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      from: NOTIFY_FROM,
-      to: [email],
-      subject: 'Confirme sua inscrição — status.lucafchala.com',
-      html: confirmHtml(confirmUrl),
-    }),
-  });
+  // A rede que falha (ou o Resend que não responde) segue o caminho da recusa:
+  // antes a exceção saía como 500 e o pendente ficava 24 h respondendo
+  // "confira seu e-mail" para um e-mail que nunca saiu.
+  let ok = false, motivo = '';
+  try {
+    const emailRes = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${RESEND_API_KEY}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        from: NOTIFY_FROM,
+        to: [email],
+        subject: 'Confirme sua inscrição — status.lucafchala.com',
+        html: confirmHtml(confirmUrl),
+      }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    ok = emailRes.ok;
+    if (!ok) motivo = `${emailRes.status} ${await emailRes.text().catch(() => '')}`;
+  } catch (e) { motivo = String(e); }
 
-  if (!emailRes.ok) {
+  if (!ok) {
     // O corpo cru da resposta da Resend ia para o cliente. Ele carrega
     // mensagem de erro de um serviço interno — às vezes com o endereço, o
     // domínio de envio ou o motivo da recusa — e nada disso é resposta para um
     // endereço não confirmado. Fica no log, onde o dono lê.
-    const detail = await emailRes.text().catch(() => '');
-    console.error(`confirmation email failed: ${emailRes.status} ${detail}`);
+    console.error(`confirmation email failed: ${motivo}`);
     // Sem o e-mail, o pendente só bloquearia uma nova tentativa por 24 h.
     await KV.delete(pendingKey(id)).catch(() => {});
     return json({ error: 'Não foi possível enviar o e-mail de confirmação. Tente mais tarde.' }, 502);

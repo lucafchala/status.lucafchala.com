@@ -36,7 +36,11 @@ const SECTXT_SOON_MS = 14 * 86400_000;
 const FRESHNESS_STALE_MS = 30 * 86400_000;
 
 const RANK = { up: 0, degraded: 1, down: 2 };
-function worst(a, b) { return RANK[a] >= RANK[b] ? a : b; }
+// `unknown` (e qualquer estado fora do RANK) não sobe nem apaga: a comparação
+// com `undefined` dava sempre falso, então uma linha sem dados no meio da lista
+// apagava a falha lida antes dela, e a verde seguinte deixava o serviço
+// "operacional" com a página fora do ar.
+function worst(a, b) { return (RANK[b] ?? 0) > (RANK[a] ?? 0) ? b : a; }
 
 // Alert severity. `down` and `degraded` are both "something is wrong", but they
 // don't deserve the same interruption: a slow response at 3am can wait, a dead
@@ -1304,9 +1308,11 @@ const _fallback = { lastStatus: null, notifiedAt: new Map(), pending: null };
 // intervalos maiores que 5 min, quase sempre erra esse cache: para ele esta
 // chamada custa uma invocação a mais de Pages Function por varredura.)
 //
-// Linha que a quota-stats não conseguiu LER (`unknown`) não entra: não é
+// Linha que a quota-stats não conseguiu LER sai daqui como `unknown`: não é
 // problema de cota nem de certificado, e tratá-la como tal inventaria um
-// incidente. O motivo continua visível no painel e em `errors[]`.
+// incidente. Quem chama guarda o último estado conhecido dela — sumir com a
+// linha fazia uma cota ainda em 85 % ser alertada de novo quando a leitura
+// voltava. O motivo continua visível no painel e em `errors[]`.
 //
 // `quiesceOnRecovery` marks these as worsening-only: the daily counters reset at
 // UTC midnight, so a quota that peaked yesterday "recovers" every single night.
@@ -1321,9 +1327,6 @@ async function quotaEntries(origin) {
 
     const entries = [];
     for (const q of j.quotas || []) {
-      // A dataset we couldn't read is not a quota problem — quota-stats already
-      // reports it under errors[], and guessing here would invent an outage.
-      if (q.status === 'unknown') continue;
       entries.push({
         name: `cota · ${q.label}`,
         status: q.status,
@@ -1336,7 +1339,6 @@ async function quotaEntries(origin) {
       });
     }
     for (const c of j.certs || []) {
-      if (c.status === 'unknown') continue;
       entries.push({
         name: `TLS · ${c.zone}`,
         status: c.status,
@@ -1366,17 +1368,23 @@ export async function detectAndNotify(env, services, origin, { latenciaNoD1 = fa
   const KV = env.STATUS_KV;
   if (!KV) return;
 
-  const quotas = await quotaEntries(origin);
+  const linhasDeCota = await quotaEntries(origin);
+  const quotas = linhasDeCota && linhasDeCota.filter((s) => s.status !== 'unknown');
 
   let prev = {};
   let prevOk = true;
+  // Falha de LEITURA é diferente de valor corrompido: o corrompido se conserta
+  // gravando por cima; o ilegível continua lá, e gravar por cima engoliria sem
+  // aviso a queda que começou justamente nesta varredura.
+  let leu = true;
   try { prev = JSON.parse(await lerEstado(DB, KV, 'last_status') || '{}') || {}; } catch (e) {
-    prev = {}; prevOk = false;
-    if (DB) console.error('last_status: leitura falhou', e);
+    prev = {}; prevOk = false; leu = e instanceof SyntaxError;
+    console.error('last_status: leitura falhou', e);
   }
   // Só existe depois de uma gravação recusada, e nesse caso o KV está velho de
   // propósito: quem sabe o estado mais recente é o espelho.
-  if (_fallback.lastStatus) { prev = { ...prev, ..._fallback.lastStatus }; prevOk = true; }
+  const espelhado = !!_fallback.lastStatus;
+  if (espelhado) { prev = { ...prev, ..._fallback.lastStatus }; prevOk = true; leu = true; }
 
   // Services and quota rows run through one pipeline from here: same change
   // detection, same severity, same cooldown, same batched e-mail.
@@ -1384,7 +1392,7 @@ export async function detectAndNotify(env, services, origin, { latenciaNoD1 = fa
   // transição: fica fora da detecção e o último estado conhecido segue em
   // last_status, como as linhas de cota que a quota-stats não conseguiu ler.
   // Senão, um vigia mudo viraria "recuperado"/"caiu" por e-mail.
-  const semDados = services.filter((s) => s.status === 'unknown');
+  const semDados = [...services, ...(linhasDeCota || [])].filter((s) => s.status === 'unknown');
   const tracked = [
     ...services.filter((s) => s.status !== 'unknown').map((s) => ({
       name: s.name, status: s.status, url: s.url,
@@ -1407,7 +1415,10 @@ export async function detectAndNotify(env, services, origin, { latenciaNoD1 = fa
     for (const [k, v] of Object.entries(prev)) if (isOwnerOnlyName(k) && !(k in next)) next[k] = v;
   }
   for (const s of semDados) if (s.name in prev) next[s.name] = prev[s.name];
-  let changed = false;
+  // Gravação recusada fica devendo: a comparação abaixo é contra o espelho e
+  // já não vê diferença, então sem isto o valor velho ficaria no KV até a
+  // próxima transição — e outro isolate alertaria a mesma queda de novo.
+  let changed = espelhado;
   for (const k of Object.keys(next)) { if (prev[k] !== next[k]) { changed = true; break; } }
   if (!changed) {
     for (const k of Object.keys(prev)) { if (!(k in next)) { changed = true; break; } } // a service was removed
@@ -1440,7 +1451,7 @@ export async function detectAndNotify(env, services, origin, { latenciaNoD1 = fa
       problems: Array.isArray(s.problems) ? s.problems.slice(0, 5) : [],
     }));
 
-  if (changed) {
+  if (changed && leu) {
     try {
       await gravarEstado(DB, KV, 'last_status', JSON.stringify(next));
       // O KV voltou a aceitar escrita: o espelho cumpriu o papel e sai de cena,
@@ -1451,9 +1462,12 @@ export async function detectAndNotify(env, services, origin, { latenciaNoD1 = fa
       console.error('last_status write failed (cota de KV ou D1 fora?)', e);
     }
     if (transitions.length) {
-      const log = await readHistory(KV, DB);
-      await gravarEstado(DB, KV, HISTORY_KEY, JSON.stringify(trimHistory([...transitions, ...log])))
-        .catch((e) => console.error('history write failed', e));
+      try {
+        // `estrito`: log que não pôde ser lido não é log vazio. Perder o
+        // registro desta transição custa menos que apagar as 48 h anteriores.
+        const log = await readHistory(KV, DB, { estrito: true });
+        await gravarEstado(DB, KV, HISTORY_KEY, JSON.stringify(trimHistory([...transitions, ...log])));
+      } catch (e) { console.error('history write failed', e); }
     }
   }
 
@@ -1469,7 +1483,7 @@ export async function detectAndNotify(env, services, origin, { latenciaNoD1 = fa
   // Com o retrato em D1, a série sai de lá — uma amostra por varredura, sem
   // custo de KV — e este bloco não roda: zero escrita de KV para latência.
   if (!latenciaNoD1) try {
-    const series = await readLatency(KV);
+    const series = await readLatency(KV, { estrito: true });
     if (shouldSample(series)) {
       const sample = buildSample(services);
       if (sample) await KV.put(LATENCY_KEY, JSON.stringify(trimLatency([sample, ...series])));
@@ -1682,6 +1696,7 @@ async function sendAlerts(env, changes, soPara = null) {
         method: 'POST',
         headers: { Authorization: `Bearer ${RESEND_API_KEY}`, 'Content-Type': 'application/json' },
         body: JSON.stringify(lote),
+        signal: AbortSignal.timeout(RESEND_TIMEOUT_MS),
       });
     } catch (e) {
       console.error(`status alert batch ${i / RESEND_BATCH_MAX + 1} failed`, e);
@@ -1702,6 +1717,10 @@ async function sendAlerts(env, changes, soPara = null) {
 
 const RESEND_BATCH_MAX = 100;
 const RESEND_PAUSA_MS = 600;
+// Sem prazo, um Resend que aceita a conexão e não responde prendia a varredura
+// até a Cloudflare matar o waitUntil: nem e-mail, nem fila — e o last_status já
+// tinha avançado, então ninguém mais avisava.
+const RESEND_TIMEOUT_MS = 10_000;
 
 function buildAlert(changes) {
   // Worst-first: when several services change at once the mail already batches

@@ -161,6 +161,29 @@ describe('envio', () => {
     assert.equal(kv._store.has('alert_pending'), false, 'fila limpa depois do envio');
   });
 
+  test('Resend que não responde: o envio desiste e a queda fica na fila', async () => {
+    const kv = fakeKV({ last_status: JSON.stringify({ Mudo: 'up' }) });
+    const real = AbortSignal.timeout;
+    AbortSignal.timeout = () => real.call(AbortSignal, 20);
+    // Como o fetch de verdade: só termina se alguém abortar.
+    const m = mundo();
+    const base = globalThis.fetch;
+    globalThis.fetch = (input, init = {}) => (String(input) === 'https://api.resend.com/emails/batch'
+      ? new Promise((_, rej) => init.signal?.addEventListener('abort', () => rej(init.signal.reason)))
+      : base(input, init));
+    try {
+      const fim = await Promise.race([
+        status.detectAndNotify(ENV(kv), [svc('Mudo', 'down')], ORIGIN).then(() => 'terminou'),
+        new Promise((r) => setTimeout(r, 1000, 'preso')),
+      ]);
+      assert.equal(fim, 'terminou');
+      assert.ok(kv._store.has('alert_pending'), 'last_status já avançou: sem a fila o aviso se perderia');
+    } finally { AbortSignal.timeout = real; }
+    globalThis.fetch = base; clock += 10 * 60_000;
+    await status.detectAndNotify(ENV(kv), [svc('Mudo', 'down')], ORIGIN);
+    assert.equal(m.lotes.length, 1);
+  });
+
   test('a fila desiste depois de algumas tentativas', async () => {
     const kv = fakeKV({ last_status: JSON.stringify({ Dash: 'up' }) });
     const m = mundo({ resend: () => new Response('bad', { status: 422 }) });
@@ -180,6 +203,63 @@ describe('envio', () => {
     assert.equal(m.lotes.length, 2);
     const assuntos = m.lotes[1].map((x) => x.subject);
     assert.ok(assuntos.every((a) => /RECUPERADO/.test(a)), 'só a recuperação, não a queda velha');
+  });
+});
+
+describe('armazenamento que falha', () => {
+  test('last_status recusado é gravado na varredura seguinte, mesmo sem transição nova', async () => {
+    const kv = fakeKV({ last_status: JSON.stringify({ Recusa: 'up' }) });
+    mundo();
+    const put = kv.put;
+    kv.put = async (k, v) => { if (k === 'last_status') throw new Error('KV put() limit exceeded'); return put(k, v); };
+    await status.detectAndNotify(ENV(kv), [svc('Recusa', 'down')], ORIGIN);
+    kv.put = put; clock += 10 * 60_000;
+    // Só o espelho deste isolate sabe da queda: outro isolate a alertaria de
+    // novo, ou perderia a recuperação, enquanto o gravado seguisse 'up'.
+    await status.detectAndNotify(ENV(kv), [svc('Recusa', 'down')], ORIGIN);
+    assert.equal(JSON.parse(kv._store.get('last_status')).Recusa, 'down');
+    clock += 10 * 60_000;
+    await status.detectAndNotify(ENV(kv), [svc('Recusa', 'down')], ORIGIN);
+    assert.equal(kv.writesOf('last_status'), 1, 'gravado uma vez: em regime, zero escrita');
+  });
+
+  test('leitura de last_status que falhou não engole a queda daquela varredura', async () => {
+    const kv = fakeKV({ last_status: JSON.stringify({ Leitura: 'up' }) });
+    const m = mundo();
+    const get = kv.get;
+    kv.get = async (k) => { if (k === 'last_status') throw new Error('KV fora'); return get(k); };
+    await status.detectAndNotify(ENV(kv), [svc('Leitura', 'down')], ORIGIN);
+    assert.equal(kv.writesOf('last_status'), 0, 'sem saber o estado anterior, não o sobrescreve');
+    kv.get = get; clock += 10 * 60_000;
+    await status.detectAndNotify(ENV(kv), [svc('Leitura', 'down')], ORIGIN);
+    assert.equal(m.lotes.length, 1, 'a queda sai na primeira varredura que consegue ler');
+  });
+
+  test('last_status corrompido é reescrito (não trava a detecção para sempre)', async () => {
+    const kv = fakeKV({ last_status: '{quebrado' });
+    mundo();
+    await status.detectAndNotify(ENV(kv), [svc('Corrompido', 'up')], ORIGIN);
+    assert.deepEqual(JSON.parse(kv._store.get('last_status')), { Corrompido: 'up' });
+  });
+
+  test('leitura do histórico que falhou não apaga as 48 h já registradas', async () => {
+    const antiga = { name: 'Outro', from: 'up', to: 'down', at: new Date(clock - 3600_000).toISOString(), problems: [] };
+    const kv = fakeKV({ last_status: JSON.stringify({ Hist: 'up' }), history: JSON.stringify([antiga]) });
+    mundo();
+    const get = kv.get;
+    kv.get = async (k) => { if (k === 'history') throw new Error('KV fora'); return get(k); };
+    await status.detectAndNotify(ENV(kv), [svc('Hist', 'down')], ORIGIN);
+    assert.ok(JSON.parse(kv._store.get('history')).some((e) => e.name === 'Outro'));
+  });
+
+  test('leitura da série de latência que falhou não apaga a série', async () => {
+    const serie = [{ at: new Date(clock - 3600_000).toISOString(), rt: { Lat: 100 } }];
+    const kv = fakeKV({ last_status: JSON.stringify({ Lat: 'up' }), latency: JSON.stringify(serie) });
+    mundo();
+    const get = kv.get;
+    kv.get = async (k) => { if (k === 'latency') throw new Error('KV fora'); return get(k); };
+    await status.detectAndNotify(ENV(kv), [svc('Lat', 'up')], ORIGIN);
+    assert.equal(kv.writesOf('latency'), 0);
   });
 });
 
@@ -231,6 +311,17 @@ describe('cotas e TLS', () => {
     await status.detectAndNotify(ENV(kv), [svc('Paste', 'up')], ORIGIN);
     assert.equal(m.lotes.length, 0);
   });
+
+  test('uma linha que ficou "sem dados" guarda o último estado e não re-alerta na volta', async () => {
+    const kv = fakeKV({ last_status: JSON.stringify({ Paste: 'up', 'cota · KV listas': 'degraded', 'TLS · x.co': 'degraded' }) });
+    const linhas = (st) => ({ configured: true, quotas: [{ label: 'KV listas', status: st, pct: 85, period: 'dia' }], certs: [{ zone: 'x.co', status: st, detail: 'vence em 10 dias' }] });
+    const m = mundo({ quota: linhas('unknown') });
+    await status.detectAndNotify(ENV(kv), [svc('Paste', 'up')], ORIGIN);
+    assert.equal(kv.writesOf('last_status'), 0, 'nada mudou de verdade');
+    const m2 = mundo({ quota: linhas('degraded') });
+    await status.detectAndNotify(ENV(kv), [svc('Paste', 'up')], ORIGIN);
+    assert.equal(m.lotes.length + m2.lotes.length, 0);
+  });
 });
 
 describe('isolamento da varredura', () => {
@@ -251,6 +342,29 @@ describe('isolamento da varredura', () => {
     assert.equal(status.healthInfra('saúde', null).status, 'down');
     assert.equal(status.healthInfra('saúde', { json: null }).status, 'down');
   });
+});
+
+describe('verificação "sem dados" dentro de um serviço', () => {
+  // `unknown` não sobe nem apaga: antes, um serviço fora do ar com uma linha
+  // sem dados seguida de uma verde saía como operacional, sem alerta.
+  const comLinhas = async (corpo, estados) => {
+    const salvos = status.SERVICES.splice(0);
+    status.SERVICES.push({ name: 'X', url: 'https://x.lucafchala.com', marker: 'MARCA', checks: () => estados.map((s, i) => Promise.resolve({ label: `c${i}`, status: s, detail: s === 'up' ? '' : s })) });
+    globalThis.fetch = async () => new Response(corpo, { status: corpo ? 200 : 503, headers: { 'content-type': 'text/html' } });
+    try { return (await status.varrer({})).services[0].status; } finally { status.SERVICES.splice(0, Infinity, ...salvos); }
+  };
+  const bom = `<html>MARCA ${'x'.repeat(200)}</html>`;
+  for (const [corpo, estados, esperado] of [
+    ['', ['unknown', 'up'], 'down'],
+    [bom, ['degraded', 'unknown', 'up'], 'degraded'],
+    [bom, ['down', 'unknown'], 'down'],
+    [bom, ['unknown', 'degraded'], 'degraded'],
+    [bom, ['up', 'unknown'], 'up'],
+  ]) {
+    test(`${corpo ? 'no ar' : 'fora do ar'} + ${estados.join(', ')} → ${esperado}`, async () => {
+      assert.equal(await comLinhas(corpo, estados), esperado);
+    });
+  }
 });
 
 describe('terceiros', () => {
@@ -315,6 +429,45 @@ describe('inscrição com confirmação (double opt-in)', () => {
     assert.equal(lista[0].token, u.searchParams.get('token'));
     assert.match(mails.at(-1).subject, /confirmada/);
     assert.ok(mails.at(-1).headers['List-Unsubscribe']);
+  });
+
+  test('Resend inalcançável ou mudo: erro claro, e o pendente não bloqueia a nova tentativa', async () => {
+    const real = AbortSignal.timeout;
+    AbortSignal.timeout = () => real.call(AbortSignal, 20);
+    try {
+      for (const falha of [
+        async () => { throw new TypeError('fetch failed'); },
+        (_, init) => new Promise((_ok, rej) => init.signal?.addEventListener('abort', () => rej(init.signal.reason))),
+      ]) {
+        const kv = fakeKV();
+        globalThis.fetch = falha;
+        const pedido = new Request(ORIGIN + '/api/subscribe', { method: 'POST', headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '203.0.113.77' }, body: JSON.stringify({ email: 'caiu@x.co' }) });
+        const res = await Promise.race([
+          subscribe.onRequestPost({ request: pedido, env: ENV(kv) }),
+          new Promise((r) => setTimeout(r, 1000, { status: 'preso' })),
+        ]);
+        assert.equal(res.status, 502);
+        assert.deepEqual([...kv._store.keys()].filter((k) => k.startsWith('pending_sub:')), []);
+      }
+    } finally { AbortSignal.timeout = real; }
+  });
+
+  test('confirmar não fica preso num Resend mudo: a inscrição vale e a página sai', async () => {
+    const kv = fakeKV({ subscribers: '[]' });
+    let link = null;
+    globalThis.fetch = async (_u, init) => { link = JSON.parse(init.body).html.match(/href="([^"]+api\/confirm[^"]+)"/)[1].replace(/&amp;/g, '&'); return new Response('{}'); };
+    await subscribe.onRequestPost({ request: post({ email: 'mudo@x.co' }), env: ENV(kv) });
+    const real = AbortSignal.timeout;
+    AbortSignal.timeout = () => real.call(AbortSignal, 20);
+    globalThis.fetch = (_, init) => new Promise((_ok, rej) => init.signal?.addEventListener('abort', () => rej(init.signal.reason)));
+    try {
+      const res = await Promise.race([
+        confirm.onRequestPost({ request: new Request(`${ORIGIN}/api/confirm`, { method: 'POST', body: new URL(link).searchParams }), env: ENV(kv) }),
+        new Promise((r) => setTimeout(r, 1000, 'preso')),
+      ]);
+      assert.notEqual(res, 'preso');
+      assert.equal(JSON.parse(kv._store.get('subscribers')).length, 1);
+    } finally { AbortSignal.timeout = real; }
   });
 
   test('token errado não confirma nada', async () => {

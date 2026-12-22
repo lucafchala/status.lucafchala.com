@@ -35,12 +35,15 @@ export function trimHistory(entries, now = Date.now()) {
 
 // Com o retrato em D1, o log mora lá (#55); o KV só é lido enquanto o D1
 // ainda não tem a chave (ver lerEstado em retrato.js).
-export async function readHistory(KV, DB = null) {
+// `estrito` é para quem vai gravar por cima: a leitura que falhou propaga, e só
+// o valor corrompido (que gravar conserta) vira lista vazia.
+export async function readHistory(KV, DB = null, { estrito = false } = {}) {
   if (!KV && !DB) return [];
   try {
     const raw = await lerEstado(DB, KV, HISTORY_KEY);
     return trimHistory(raw ? JSON.parse(raw) : []);
   } catch (e) {
+    if (estrito && !(e instanceof SyntaxError)) throw e;
     // A corrupt value must not take the endpoint down with it — an empty log
     // reads as "nothing recorded", which is the safe interpretation.
     if (DB) console.error('history: leitura falhou', e);
@@ -158,8 +161,20 @@ function summarize(entries) {
       out[name] = { changes: list.length, lastIncident: null };
       continue;
     }
-    const onset = list[onsetIdx];
     const recovery = list.slice(0, onsetIdx).reverse().find(e => e.to === 'up') || null;
+    // Incidente fechado conta desde a saída do verde e com o pior estado, como
+    // a lista de incidentes da página (montaIncidentes): duas horas fora do ar
+    // que terminaram em dez minutos de lentidão não são "degradado, 10 min".
+    // O aberto fica no estado atual: a faixa diz há quanto tempo se está NELE.
+    let inicio = onsetIdx;
+    let pior = list[onsetIdx].to;
+    if (recovery) {
+      while (list[inicio].from !== 'up' && list[inicio + 1] && list[inicio + 1].to !== 'up') {
+        inicio++;
+        if (RANK[list[inicio].to] > RANK[pior]) pior = list[inicio].to;
+      }
+    }
+    const onset = list[inicio];
 
     const startedAt = new Date(onset.at).getTime();
     const endedAt = recovery ? new Date(recovery.at).getTime() : null;
@@ -167,7 +182,7 @@ function summarize(entries) {
     out[name] = {
       changes: list.length,
       lastIncident: {
-        severity: onset.to,
+        severity: pior,
         startedAt: onset.at,
         endedAt: recovery ? recovery.at : null,
         resolved: !!recovery,

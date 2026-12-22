@@ -306,3 +306,30 @@ describe('fotos v3: galerias indexáveis e robots', () => {
     assert.equal((await status.checkGaleriaIndexavel(L, B)).status, 'unknown');
   });
 });
+
+describe('último incidente de um serviço', () => {
+  const e = (hora, from, to, problems = []) => ({ name: 'X', from, to, at: `2026-09-24T${hora}:00Z`, problems });
+  const ultimo = async (...cronologicas) => {
+    setClock('2026-09-24T13:00:00Z');
+    const kv = fakeKV({ history: JSON.stringify(cronologicas.reverse()) });
+    return (await historico.resumoHistorico(kv)).services.X.lastIncident;
+  };
+
+  test('fechado: conta da saída do verde, com o pior estado (igual à lista de incidentes)', async () => {
+    const i = await ultimo(e('10:00', 'up', 'down', ['HTTP 503']), e('12:00', 'down', 'degraded'), e('12:10', 'degraded', 'up'));
+    assert.equal(i.severity, 'down');
+    assert.equal(i.durationMs, 130 * 60_000);
+    assert.deepEqual(i.problems, ['HTTP 503']);
+  });
+  test('fechado: não junta com o incidente anterior', async () => {
+    const i = await ultimo(e('08:00', 'up', 'down'), e('09:00', 'down', 'up'), e('12:00', 'up', 'degraded'), e('12:10', 'degraded', 'up'));
+    assert.equal(i.severity, 'degraded');
+    assert.equal(i.durationMs, 10 * 60_000);
+  });
+  test('aberto: "há quanto tempo" segue sendo o do estado atual', async () => {
+    const i = await ultimo(e('10:00', 'up', 'degraded'), e('12:30', 'degraded', 'down'));
+    assert.equal(i.resolved, false);
+    assert.equal(i.severity, 'down');
+    assert.equal(i.durationMs, 30 * 60_000);
+  });
+});
