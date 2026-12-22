@@ -253,6 +253,29 @@ describe('isolamento da varredura', () => {
   });
 });
 
+describe('verificação "sem dados" dentro de um serviço', () => {
+  // `unknown` não sobe nem apaga: antes, um serviço fora do ar com uma linha
+  // sem dados seguida de uma verde saía como operacional, sem alerta.
+  const comLinhas = async (corpo, estados) => {
+    const salvos = status.SERVICES.splice(0);
+    status.SERVICES.push({ name: 'X', url: 'https://x.lucafchala.com', marker: 'MARCA', checks: () => estados.map((s, i) => Promise.resolve({ label: `c${i}`, status: s, detail: s === 'up' ? '' : s })) });
+    globalThis.fetch = async () => new Response(corpo, { status: corpo ? 200 : 503, headers: { 'content-type': 'text/html' } });
+    try { return (await status.varrer({})).services[0].status; } finally { status.SERVICES.splice(0, Infinity, ...salvos); }
+  };
+  const bom = `<html>MARCA ${'x'.repeat(200)}</html>`;
+  for (const [corpo, estados, esperado] of [
+    ['', ['unknown', 'up'], 'down'],
+    [bom, ['degraded', 'unknown', 'up'], 'degraded'],
+    [bom, ['down', 'unknown'], 'down'],
+    [bom, ['unknown', 'degraded'], 'degraded'],
+    [bom, ['up', 'unknown'], 'up'],
+  ]) {
+    test(`${corpo ? 'no ar' : 'fora do ar'} + ${estados.join(', ')} → ${esperado}`, async () => {
+      assert.equal(await comLinhas(corpo, estados), esperado);
+    });
+  }
+});
+
 describe('terceiros', () => {
   test('Google: incidente com `end` é passado, não conta', () => {
     const r = terceiros.googleStatus([{ end: '2026-01-01T00:00:00Z', affected_products: [{ title: 'Google Drive' }], status_impact: 'SERVICE_OUTAGE' }], 'Google Drive');

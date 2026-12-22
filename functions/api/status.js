@@ -36,7 +36,11 @@ const SECTXT_SOON_MS = 14 * 86400_000;
 const FRESHNESS_STALE_MS = 30 * 86400_000;
 
 const RANK = { up: 0, degraded: 1, down: 2 };
-function worst(a, b) { return RANK[a] >= RANK[b] ? a : b; }
+// `unknown` (e qualquer estado fora do RANK) não sobe nem apaga: a comparação
+// com `undefined` dava sempre falso, então uma linha sem dados no meio da lista
+// apagava a falha lida antes dela, e a verde seguinte deixava o serviço
+// "operacional" com a página fora do ar.
+function worst(a, b) { return (RANK[b] ?? 0) > (RANK[a] ?? 0) ? b : a; }
 
 // Alert severity. `down` and `degraded` are both "something is wrong", but they
 // don't deserve the same interruption: a slow response at 3am can wait, a dead
