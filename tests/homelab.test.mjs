@@ -1,4 +1,4 @@
-// Homelab: o estado vem do homelab-watchdog (cron próprio na Cloudflare), e
+// Homelab: o estado vem do homelab-vigia (cron próprio na Cloudflare), e
 // esta varredura só o lê. O que não pode acontecer em silêncio:
 //   • vigia mudo ou quebrado virar "fora do ar" (quem mede é o vigia);
 //   • o endereço do vigia (ou qualquer outro do homelab) sair no payload;
@@ -11,7 +11,7 @@ import { d1Sqlite } from './d1.mjs';
 const status = await import('../functions/api/status.js');
 const retrato = await import('../functions/api/retrato.js');
 
-const VIGIA = 'https://homelab-watchdog.exemplo.workers.dev/';
+const VIGIA = 'https://homelab-vigia.exemplo.workers.dev/';
 const ENV = { HOMELAB_STATUS_URL: VIGIA };
 const SINCE = '2026-09-27T14:42:30.224Z';
 
@@ -96,7 +96,7 @@ describe('Homelab na varredura', () => {
     assert.equal(h.rt, null, 'tempo de resposta seria o do vigia, não o do homelab');
     assert.equal(pedidos.filter((u) => u === VIGIA).length, 1, 'uma leitura do vigia por varredura');
     assert.ok(!pedidos.some((u) => u.includes('homelab.lucafchala.com')), 'o homelab em si não é sondado');
-    assert.ok(!JSON.stringify(payload).includes('homelab-watchdog'), 'endereço do vigia fora do payload');
+    assert.ok(!JSON.stringify(payload).includes('homelab-vigia'), 'endereço do vigia fora do payload');
   });
 
   test('vigia fora do ar: a linha é sem dados, e o resto da varredura segue', async () => {
