@@ -153,7 +153,10 @@
     </ul>
   </section>
 
+  <!-- Duas colunas que descem sozinhas: lado a lado linha por linha, a lista
+       curta de incidentes deixava um buraco do tamanho da tabela vizinha. -->
   <div class="blocos">
+  <div class="coluna">
   <section class="secao" id="incidentes-secao" aria-labelledby="h-incidentes">
     <div class="secao-topo">
       <h2 id="h-incidentes" data-i18n="h_incidents">Incidentes recentes</h2>
@@ -162,23 +165,22 @@
     <div id="incidentes" class="incidentes"><p class="vazio" data-i18n="loading">carregando…</p></div>
   </section>
 
-  <section class="secao" id="latency-section" aria-labelledby="h-latencia" hidden>
-    <div class="secao-topo">
-      <h2 id="h-latencia" data-i18n="h_latency">Tempo de resposta</h2>
-      <p class="secao-nota" data-i18n="latency_note">48 h · mediana e p95</p>
-    </div>
-    <div class="painel" id="latency-panel"></div>
-  </section>
-
-  </div>
-
-  <div class="blocos">
   <section class="secao" aria-labelledby="h-terceiros">
     <div class="secao-topo">
       <h2 id="h-terceiros" data-i18n="h_third">Serviços de terceiros</h2>
       <p class="secao-nota" data-i18n="third_note">de que o ecossistema depende</p>
     </div>
     <ul class="terceiros" id="third-party-list"></ul>
+  </section>
+  </div>
+
+  <div class="coluna">
+  <section class="secao" id="latency-section" aria-labelledby="h-latencia" hidden>
+    <div class="secao-topo">
+      <h2 id="h-latencia" data-i18n="h_latency">Tempo de resposta</h2>
+      <p class="secao-nota" data-i18n="latency_note">48 h · mediana e p95</p>
+    </div>
+    <div class="painel" id="latency-panel"></div>
   </section>
 
   <section class="secao" id="quota-section" aria-labelledby="h-cotas" hidden>
@@ -188,6 +190,7 @@
     </div>
     <div class="painel" id="quota-panel"></div>
   </section>
+  </div>
   </div>
 </main>
 
