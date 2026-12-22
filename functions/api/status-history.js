@@ -161,8 +161,20 @@ function summarize(entries) {
       out[name] = { changes: list.length, lastIncident: null };
       continue;
     }
-    const onset = list[onsetIdx];
     const recovery = list.slice(0, onsetIdx).reverse().find(e => e.to === 'up') || null;
+    // Incidente fechado conta desde a saída do verde e com o pior estado, como
+    // a lista de incidentes da página (montaIncidentes): duas horas fora do ar
+    // que terminaram em dez minutos de lentidão não são "degradado, 10 min".
+    // O aberto fica no estado atual: a faixa diz há quanto tempo se está NELE.
+    let inicio = onsetIdx;
+    let pior = list[onsetIdx].to;
+    if (recovery) {
+      while (list[inicio].from !== 'up' && list[inicio + 1] && list[inicio + 1].to !== 'up') {
+        inicio++;
+        if (RANK[list[inicio].to] > RANK[pior]) pior = list[inicio].to;
+      }
+    }
+    const onset = list[inicio];
 
     const startedAt = new Date(onset.at).getTime();
     const endedAt = recovery ? new Date(recovery.at).getTime() : null;
@@ -170,7 +182,7 @@ function summarize(entries) {
     out[name] = {
       changes: list.length,
       lastIncident: {
-        severity: onset.to,
+        severity: pior,
         startedAt: onset.at,
         endedAt: recovery ? recovery.at : null,
         resolved: !!recovery,
