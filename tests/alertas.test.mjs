@@ -288,6 +288,17 @@ describe('cotas e TLS', () => {
     await status.detectAndNotify(ENV(kv), [svc('Paste', 'up')], ORIGIN);
     assert.equal(m.lotes.length, 0);
   });
+
+  test('uma linha que ficou "sem dados" guarda o último estado e não re-alerta na volta', async () => {
+    const kv = fakeKV({ last_status: JSON.stringify({ Paste: 'up', 'cota · KV listas': 'degraded', 'TLS · x.co': 'degraded' }) });
+    const linhas = (st) => ({ configured: true, quotas: [{ label: 'KV listas', status: st, pct: 85, period: 'dia' }], certs: [{ zone: 'x.co', status: st, detail: 'vence em 10 dias' }] });
+    const m = mundo({ quota: linhas('unknown') });
+    await status.detectAndNotify(ENV(kv), [svc('Paste', 'up')], ORIGIN);
+    assert.equal(kv.writesOf('last_status'), 0, 'nada mudou de verdade');
+    const m2 = mundo({ quota: linhas('degraded') });
+    await status.detectAndNotify(ENV(kv), [svc('Paste', 'up')], ORIGIN);
+    assert.equal(m.lotes.length + m2.lotes.length, 0);
+  });
 });
 
 describe('isolamento da varredura', () => {

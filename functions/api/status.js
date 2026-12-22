@@ -1308,9 +1308,11 @@ const _fallback = { lastStatus: null, notifiedAt: new Map(), pending: null };
 // intervalos maiores que 5 min, quase sempre erra esse cache: para ele esta
 // chamada custa uma invocação a mais de Pages Function por varredura.)
 //
-// Linha que a quota-stats não conseguiu LER (`unknown`) não entra: não é
+// Linha que a quota-stats não conseguiu LER sai daqui como `unknown`: não é
 // problema de cota nem de certificado, e tratá-la como tal inventaria um
-// incidente. O motivo continua visível no painel e em `errors[]`.
+// incidente. Quem chama guarda o último estado conhecido dela — sumir com a
+// linha fazia uma cota ainda em 85 % ser alertada de novo quando a leitura
+// voltava. O motivo continua visível no painel e em `errors[]`.
 //
 // `quiesceOnRecovery` marks these as worsening-only: the daily counters reset at
 // UTC midnight, so a quota that peaked yesterday "recovers" every single night.
@@ -1325,9 +1327,6 @@ async function quotaEntries(origin) {
 
     const entries = [];
     for (const q of j.quotas || []) {
-      // A dataset we couldn't read is not a quota problem — quota-stats already
-      // reports it under errors[], and guessing here would invent an outage.
-      if (q.status === 'unknown') continue;
       entries.push({
         name: `cota · ${q.label}`,
         status: q.status,
@@ -1340,7 +1339,6 @@ async function quotaEntries(origin) {
       });
     }
     for (const c of j.certs || []) {
-      if (c.status === 'unknown') continue;
       entries.push({
         name: `TLS · ${c.zone}`,
         status: c.status,
@@ -1370,7 +1368,8 @@ export async function detectAndNotify(env, services, origin, { latenciaNoD1 = fa
   const KV = env.STATUS_KV;
   if (!KV) return;
 
-  const quotas = await quotaEntries(origin);
+  const linhasDeCota = await quotaEntries(origin);
+  const quotas = linhasDeCota && linhasDeCota.filter((s) => s.status !== 'unknown');
 
   let prev = {};
   let prevOk = true;
@@ -1393,7 +1392,7 @@ export async function detectAndNotify(env, services, origin, { latenciaNoD1 = fa
   // transição: fica fora da detecção e o último estado conhecido segue em
   // last_status, como as linhas de cota que a quota-stats não conseguiu ler.
   // Senão, um vigia mudo viraria "recuperado"/"caiu" por e-mail.
-  const semDados = services.filter((s) => s.status === 'unknown');
+  const semDados = [...services, ...(linhasDeCota || [])].filter((s) => s.status === 'unknown');
   const tracked = [
     ...services.filter((s) => s.status !== 'unknown').map((s) => ({
       name: s.name, status: s.status, url: s.url,
