@@ -183,6 +183,63 @@ describe('envio', () => {
   });
 });
 
+describe('armazenamento que falha', () => {
+  test('last_status recusado é gravado na varredura seguinte, mesmo sem transição nova', async () => {
+    const kv = fakeKV({ last_status: JSON.stringify({ Recusa: 'up' }) });
+    mundo();
+    const put = kv.put;
+    kv.put = async (k, v) => { if (k === 'last_status') throw new Error('KV put() limit exceeded'); return put(k, v); };
+    await status.detectAndNotify(ENV(kv), [svc('Recusa', 'down')], ORIGIN);
+    kv.put = put; clock += 10 * 60_000;
+    // Só o espelho deste isolate sabe da queda: outro isolate a alertaria de
+    // novo, ou perderia a recuperação, enquanto o gravado seguisse 'up'.
+    await status.detectAndNotify(ENV(kv), [svc('Recusa', 'down')], ORIGIN);
+    assert.equal(JSON.parse(kv._store.get('last_status')).Recusa, 'down');
+    clock += 10 * 60_000;
+    await status.detectAndNotify(ENV(kv), [svc('Recusa', 'down')], ORIGIN);
+    assert.equal(kv.writesOf('last_status'), 1, 'gravado uma vez: em regime, zero escrita');
+  });
+
+  test('leitura de last_status que falhou não engole a queda daquela varredura', async () => {
+    const kv = fakeKV({ last_status: JSON.stringify({ Leitura: 'up' }) });
+    const m = mundo();
+    const get = kv.get;
+    kv.get = async (k) => { if (k === 'last_status') throw new Error('KV fora'); return get(k); };
+    await status.detectAndNotify(ENV(kv), [svc('Leitura', 'down')], ORIGIN);
+    assert.equal(kv.writesOf('last_status'), 0, 'sem saber o estado anterior, não o sobrescreve');
+    kv.get = get; clock += 10 * 60_000;
+    await status.detectAndNotify(ENV(kv), [svc('Leitura', 'down')], ORIGIN);
+    assert.equal(m.lotes.length, 1, 'a queda sai na primeira varredura que consegue ler');
+  });
+
+  test('last_status corrompido é reescrito (não trava a detecção para sempre)', async () => {
+    const kv = fakeKV({ last_status: '{quebrado' });
+    mundo();
+    await status.detectAndNotify(ENV(kv), [svc('Corrompido', 'up')], ORIGIN);
+    assert.deepEqual(JSON.parse(kv._store.get('last_status')), { Corrompido: 'up' });
+  });
+
+  test('leitura do histórico que falhou não apaga as 48 h já registradas', async () => {
+    const antiga = { name: 'Outro', from: 'up', to: 'down', at: new Date(clock - 3600_000).toISOString(), problems: [] };
+    const kv = fakeKV({ last_status: JSON.stringify({ Hist: 'up' }), history: JSON.stringify([antiga]) });
+    mundo();
+    const get = kv.get;
+    kv.get = async (k) => { if (k === 'history') throw new Error('KV fora'); return get(k); };
+    await status.detectAndNotify(ENV(kv), [svc('Hist', 'down')], ORIGIN);
+    assert.ok(JSON.parse(kv._store.get('history')).some((e) => e.name === 'Outro'));
+  });
+
+  test('leitura da série de latência que falhou não apaga a série', async () => {
+    const serie = [{ at: new Date(clock - 3600_000).toISOString(), rt: { Lat: 100 } }];
+    const kv = fakeKV({ last_status: JSON.stringify({ Lat: 'up' }), latency: JSON.stringify(serie) });
+    mundo();
+    const get = kv.get;
+    kv.get = async (k) => { if (k === 'latency') throw new Error('KV fora'); return get(k); };
+    await status.detectAndNotify(ENV(kv), [svc('Lat', 'up')], ORIGIN);
+    assert.equal(kv.writesOf('latency'), 0);
+  });
+});
+
 describe('primeira aparição', () => {
   test('serviço novo já quebrado alerta (sai do verde implícito)', async () => {
     const kv = fakeKV({ last_status: JSON.stringify({ Paste: 'up' }) });

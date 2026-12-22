@@ -35,12 +35,15 @@ export function trimHistory(entries, now = Date.now()) {
 
 // Com o retrato em D1, o log mora lá (#55); o KV só é lido enquanto o D1
 // ainda não tem a chave (ver lerEstado em retrato.js).
-export async function readHistory(KV, DB = null) {
+// `estrito` é para quem vai gravar por cima: a leitura que falhou propaga, e só
+// o valor corrompido (que gravar conserta) vira lista vazia.
+export async function readHistory(KV, DB = null, { estrito = false } = {}) {
   if (!KV && !DB) return [];
   try {
     const raw = await lerEstado(DB, KV, HISTORY_KEY);
     return trimHistory(raw ? JSON.parse(raw) : []);
   } catch (e) {
+    if (estrito && !(e instanceof SyntaxError)) throw e;
     // A corrupt value must not take the endpoint down with it — an empty log
     // reads as "nothing recorded", which is the safe interpretation.
     if (DB) console.error('history: leitura falhou', e);

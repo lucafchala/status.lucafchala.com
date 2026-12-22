@@ -1374,13 +1374,18 @@ export async function detectAndNotify(env, services, origin, { latenciaNoD1 = fa
 
   let prev = {};
   let prevOk = true;
+  // Falha de LEITURA é diferente de valor corrompido: o corrompido se conserta
+  // gravando por cima; o ilegível continua lá, e gravar por cima engoliria sem
+  // aviso a queda que começou justamente nesta varredura.
+  let leu = true;
   try { prev = JSON.parse(await lerEstado(DB, KV, 'last_status') || '{}') || {}; } catch (e) {
-    prev = {}; prevOk = false;
-    if (DB) console.error('last_status: leitura falhou', e);
+    prev = {}; prevOk = false; leu = e instanceof SyntaxError;
+    console.error('last_status: leitura falhou', e);
   }
   // Só existe depois de uma gravação recusada, e nesse caso o KV está velho de
   // propósito: quem sabe o estado mais recente é o espelho.
-  if (_fallback.lastStatus) { prev = { ...prev, ..._fallback.lastStatus }; prevOk = true; }
+  const espelhado = !!_fallback.lastStatus;
+  if (espelhado) { prev = { ...prev, ..._fallback.lastStatus }; prevOk = true; leu = true; }
 
   // Services and quota rows run through one pipeline from here: same change
   // detection, same severity, same cooldown, same batched e-mail.
@@ -1411,7 +1416,10 @@ export async function detectAndNotify(env, services, origin, { latenciaNoD1 = fa
     for (const [k, v] of Object.entries(prev)) if (isOwnerOnlyName(k) && !(k in next)) next[k] = v;
   }
   for (const s of semDados) if (s.name in prev) next[s.name] = prev[s.name];
-  let changed = false;
+  // Gravação recusada fica devendo: a comparação abaixo é contra o espelho e
+  // já não vê diferença, então sem isto o valor velho ficaria no KV até a
+  // próxima transição — e outro isolate alertaria a mesma queda de novo.
+  let changed = espelhado;
   for (const k of Object.keys(next)) { if (prev[k] !== next[k]) { changed = true; break; } }
   if (!changed) {
     for (const k of Object.keys(prev)) { if (!(k in next)) { changed = true; break; } } // a service was removed
@@ -1444,7 +1452,7 @@ export async function detectAndNotify(env, services, origin, { latenciaNoD1 = fa
       problems: Array.isArray(s.problems) ? s.problems.slice(0, 5) : [],
     }));
 
-  if (changed) {
+  if (changed && leu) {
     try {
       await gravarEstado(DB, KV, 'last_status', JSON.stringify(next));
       // O KV voltou a aceitar escrita: o espelho cumpriu o papel e sai de cena,
@@ -1455,9 +1463,12 @@ export async function detectAndNotify(env, services, origin, { latenciaNoD1 = fa
       console.error('last_status write failed (cota de KV ou D1 fora?)', e);
     }
     if (transitions.length) {
-      const log = await readHistory(KV, DB);
-      await gravarEstado(DB, KV, HISTORY_KEY, JSON.stringify(trimHistory([...transitions, ...log])))
-        .catch((e) => console.error('history write failed', e));
+      try {
+        // `estrito`: log que não pôde ser lido não é log vazio. Perder o
+        // registro desta transição custa menos que apagar as 48 h anteriores.
+        const log = await readHistory(KV, DB, { estrito: true });
+        await gravarEstado(DB, KV, HISTORY_KEY, JSON.stringify(trimHistory([...transitions, ...log])));
+      } catch (e) { console.error('history write failed', e); }
     }
   }
 
@@ -1473,7 +1484,7 @@ export async function detectAndNotify(env, services, origin, { latenciaNoD1 = fa
   // Com o retrato em D1, a série sai de lá — uma amostra por varredura, sem
   // custo de KV — e este bloco não roda: zero escrita de KV para latência.
   if (!latenciaNoD1) try {
-    const series = await readLatency(KV);
+    const series = await readLatency(KV, { estrito: true });
     if (shouldSample(series)) {
       const sample = buildSample(services);
       if (sample) await KV.put(LATENCY_KEY, JSON.stringify(trimLatency([sample, ...series])));
