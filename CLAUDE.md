@@ -25,6 +25,8 @@ The ecosystem's status page: a static page plus Cloudflare Pages Functions that 
 - **KV writes are the scarce resource** (1k/day, shared account-wide with fotos). Steady state must cost zero writes: `last_status` only on a real change, `alert_pending` only on a failed send, latency at most every ~30 min. With `STATUS_DB`, `last_status` and `history` live in D1's `estado` table (`lerEstado`/`gravarEstado` in `retrato.js`; a key D1 lacks is still read from KV, never written there), so a flapping service costs zero KV writes (#55). `tests/monitor.test.mjs` counts writes.
 - **Alerts:**
   - cooldown key `notify_sent:{name}:{to}`;
+  - the cooldown postpones, never discards: a repeat inside the hour goes to `alert_adiado` (`estado` in D1, so flapping still costs no KV write) and is sent when the hour ends if still true;
+  - an unreadable `subscribers` is not an empty one: the owner is mailed, the rest waits in `alert_pending` (`dest: ['*inscritos']`);
   - the cooldown is written only after Resend accepts at least one batch;
   - batches of ≤ 100, spaced ~600 ms apart; a refused batch is retried for **its recipients only** (`dest` in `alert_pending`), never the whole list — `tests/alertas.test.mjs` (#56);
   - `cota ·` / `TLS ·` rows go only to `NOTIFY_TO`;
