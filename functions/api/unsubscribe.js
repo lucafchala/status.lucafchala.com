@@ -111,10 +111,11 @@ function page({ state, email = '', token = '' }, status = 200) {
          </form>`
       : '<p class="msg">Link inválido ou já utilizado.</p>';
 
-  return new Response(`<!DOCTYPE html><html lang="pt-BR" data-theme="dark"><head>
+  return new Response(`<!DOCTYPE html><html lang="pt-BR"><head>
   <meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
   <title>${title} — status.lucafchala.com</title>
-  <meta name="theme-color" content="#0d0c0a"/>
+  <meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)"/>
+  <meta name="theme-color" content="#f0ece8" media="(prefers-color-scheme: light)"/>
   <meta name="robots" content="noindex,nofollow"/>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml"/>
   <link rel="stylesheet" href="/cancelar.css"/>

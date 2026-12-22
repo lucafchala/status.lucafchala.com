@@ -970,7 +970,7 @@ function applyThirdParty(data) {
     const r = svcs && svcs.find(x => x.name === s.name);
     pintarEstado(document.getElementById(`tp-lbl-${i}`), r ? r.status : 'unknown');
     const desc = document.getElementById(`tp-desc-${i}`);
-    if (desc && r && r.description) desc.textContent = r.description;
+    if (desc && r && r.description) { desc.textContent = r.description; desc.title = r.description; }
   });
 }
 
@@ -1172,7 +1172,7 @@ function pintaBotaoTema() {
   btn.textContent = rotuloTema(atual);
   btn.setAttribute('aria-label', t('theme_aria', rotuloTema(atual)));
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.content = atual === 'light' ? '#f4efe6' : '#0d0c0a';
+  if (meta) meta.content = atual === 'light' ? '#f0ece8' : '#0a0a0a';
 }
 
 function salvaPref(k, v) {
@@ -1253,6 +1253,7 @@ function hideSubscribe() {
   mostra('inscricao', false);
   document.getElementById('btn-inscrever').setAttribute('aria-expanded', 'false');
   document.getElementById('sub-email').value = '';
+  document.getElementById('sub-email').removeAttribute('aria-invalid');
   document.getElementById('btn-inscrever').focus();
 }
 
@@ -1267,6 +1268,7 @@ async function doSubscribe() {
   const email = input.value.trim();
   if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     showSubError(t('sub_bad_email'));
+    input.setAttribute('aria-invalid', 'true');
     input.focus();
     return;
   }
@@ -1278,6 +1280,7 @@ async function doSubscribe() {
   const btn = document.getElementById('sub-ok-btn');
   btn.disabled = true;
   btn.textContent = '…';
+  input.removeAttribute('aria-invalid');
   mostra('sub-error', false);
   try {
     const res = await fetch('/api/subscribe', {

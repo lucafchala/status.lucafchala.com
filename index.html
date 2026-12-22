@@ -59,14 +59,14 @@
       <form id="sub-form" class="inscricao-form" action="/api/subscribe" method="post" novalidate>
         <label class="sr-only" for="sub-email" data-i18n="sub_label">Seu e-mail</label>
         <input type="email" id="sub-email" name="email" class="campo" placeholder="seu@email.com" autocomplete="email" required
-               maxlength="254" aria-describedby="inscricao-texto sub-consent" />
+               maxlength="254" aria-describedby="inscricao-texto sub-error sub-consent" />
         <button class="btn btn-primario" type="submit" id="sub-ok-btn" data-i18n="sub_ok">Inscrever</button>
         <button class="btn btn-fantasma" type="button" data-action="inscrever-fechar" data-i18n="cancel">Cancelar</button>
         <div id="sub-turnstile" class="inscricao-turnstile" hidden></div>
       </form>
+      <p id="sub-error" class="inscricao-erro" hidden role="alert"><span id="sub-error-msg">Erro — tente novamente.</span></p>
       <p class="inscricao-texto inscricao-consent" id="sub-consent" data-i18n="sub_consent">Guardamos só o endereço, para mandar estes avisos. Nada é salvo antes de você confirmar pelo e-mail; o link de cada mensagem apaga a inscrição.</p>
       <p id="sub-done" class="inscricao-ok" hidden role="status" data-i18n="sub_pending">✓ Quase lá: se este endereço ainda não estiver inscrito, enviamos um link de confirmação. Ele vale por 24 horas.</p>
-      <p id="sub-error" class="inscricao-erro" hidden role="alert"><span id="sub-error-msg">Erro — tente novamente.</span></p>
     </div>
   </div>
 </header>
