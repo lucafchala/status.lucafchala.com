@@ -11,7 +11,12 @@
   src: url('/fonts/jetbrains-mono-latin-wght-normal.18be452724.woff2') format('woff2');
 }
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-:root { --bg: #0a0a0a; --text: #f0ebe5; --muted: #9a948c; --accent: #c0a060; }
+:root { --bg: #0a0a0a; --text: #f0ebe5; --muted: #9a948c; --accent: #c0a060; color-scheme: dark; }
+/* Sem script nesta página não dá para ler a escolha de tema do painel: vale a
+   do aparelho. */
+@media (prefers-color-scheme: light) {
+  :root { --bg: #f0ece8; --text: #1a1715; --muted: #5f5852; --accent: #8f5a14; color-scheme: light; }
+}
 body {
   background: var(--bg); color: var(--text); font-family: 'Inter', system-ui, sans-serif;
   min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 32px;
@@ -19,14 +24,15 @@ body {
 .wrap { max-width: 480px; width: 100%; text-align: center; }
 h1 { font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; font-weight: 600; font-size: clamp(32px, 8vw, 52px); line-height: 1.05; }
 h1 em { font-style: italic; color: var(--accent); }
-.msg { font-size: 12px; color: var(--muted); margin-top: 20px; }
+.msg { font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; color: var(--muted); margin-top: 20px; }
 form { margin-top: 28px; }
 button {
-  font-family: inherit; font-size: 12px; letter-spacing: .08em; text-transform: uppercase;
+  font-family: inherit; font-size: 13px; min-height: 44px; letter-spacing: .08em; text-transform: uppercase;
   background: transparent; color: var(--accent); border: 1px solid var(--accent);
   padding: 10px 20px; border-radius: 6px; cursor: pointer;
 }
 button:hover, button:focus-visible { background: var(--accent); color: var(--bg); }
 a { color: var(--accent); text-decoration: none; }
 a:hover, a:focus-visible { text-decoration: underline; }
-.voltar { margin-top: 40px; font-size: 11px; color: var(--muted); }
+.voltar { margin-top: 32px; font-size: 13px; color: var(--muted); }
+.voltar a { display: inline-block; padding: 6px 0; }

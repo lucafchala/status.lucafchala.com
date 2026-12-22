@@ -55,15 +55,15 @@ const S = {
     hist_loading: (n) => `histórico de ${n} ainda não carregado`,
     checks_of: (n) => `verificações de ${n}`,
     checked_at: (h) => `conferido às ${h}`,
-    ok: 'ok',
     n_problems: (n) => `${n} problema${n > 1 ? 's' : ''}`,
     n_checks_ok: (n) => `${n} verificaç${n > 1 ? 'ões' : 'ão'} ok`,
     n_no_data: (n) => `${n} sem dados`,
-    ago: (x) => `há ${x}`,
+    ago: (x) => `há ${x}`, ha: (x) => `há ${x}`,
     was: (st, quando, dur) => `esteve ${st} ${quando} · durou ${dur}`,
     version: 'versão',
     no_data_bar: 'sem dado',
     available: (p) => `${p} disponível`,
+    available_in: (p, n, diario) => `${p} em ${n} ${diario ? 'd' : 'h'}`,
     uptime_aria: (p, rot) => `Uptime médio, ${rot}: ${p}`,
     uptime_hist: (n, diario) => `${n} ${diario ? 'd' : 'h'}`,
     uptime_avg: 'média',
@@ -83,6 +83,7 @@ const S = {
     no_data_yet: 'sem dados ainda',
     all_up: 'Todos os sistemas operacionais',
     n_checked: (n) => `${n} serviços verificados`,
+    see_service: 'ver o serviço',
     all_down: 'Interrupção generalizada',
     all_down_sub: 'nenhum serviço respondeu como deveria',
     n_bad: (n) => `${n} serviços com problema`,
@@ -124,15 +125,15 @@ const S = {
     hist_loading: (n) => `${n} history not loaded yet`,
     checks_of: (n) => `${n} checks`,
     checked_at: (h) => `checked at ${h}`,
-    ok: 'ok',
     n_problems: (n) => `${n} problem${n > 1 ? 's' : ''}`,
     n_checks_ok: (n) => `${n} check${n > 1 ? 's' : ''} ok`,
     n_no_data: (n) => `${n} with no data`,
-    ago: (x) => `${x} ago`,
+    ago: (x) => `${x} ago`, ha: (x) => `for ${x}`,
     was: (st, quando, dur) => `was ${st} ${quando} · lasted ${dur}`,
     version: 'version',
     no_data_bar: 'no data',
     available: (p) => `${p} available`,
+    available_in: (p, n, diario) => `${p} in ${n} ${diario ? 'd' : 'h'}`,
     uptime_aria: (p, rot) => `Average uptime, ${rot}: ${p}`,
     uptime_hist: (n, diario) => `${n} ${diario ? 'd' : 'h'}`,
     uptime_avg: 'average',
@@ -152,6 +153,7 @@ const S = {
     no_data_yet: 'no data yet',
     all_up: 'All systems operational',
     n_checked: (n) => `${n} services checked`,
+    see_service: 'see the service',
     all_down: 'Widespread outage',
     all_down_sub: 'no service answered as expected',
     n_bad: (n) => `${n} services with problems`,
@@ -340,6 +342,9 @@ function esc(s) {
     .replace(/"/g, '&quot;').replace(/'/g, '&#x27;');
 }
 
+// Vírgula em português, ponto em inglês: a página misturava "4,9 %" e "1.9 MB".
+function dec(v) { return lang === 'en' ? String(v) : String(v).replace('.', ','); }
+
 function fmtNum(n) { return n == null ? '—' : n.toLocaleString(locale()); }
 
 function fmtBytes(n) {
@@ -347,7 +352,7 @@ function fmtBytes(n) {
   const units = ['B', 'KB', 'MB', 'GB'];
   let i = 0, v = n;
   while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
-  return (i === 0 || v >= 10 ? Math.round(v) : v.toFixed(1)) + ' ' + units[i];
+  return dec(i === 0 || v >= 10 ? Math.round(v) : v.toFixed(1)) + ' ' + units[i];
 }
 
 function fmtAge(ms) {
@@ -396,7 +401,7 @@ function tempoNoEstado(result) {
 function fmtPct(p) {
   if (p == null || !Number.isFinite(p)) return '—';
   const v = p === 100 ? '100' : p.toFixed(p >= 99.95 ? 3 : 2);
-  return (lang === 'en' ? v : v.replace('.', ',')) + ' %';
+  return dec(v) + ' %';
 }
 
 const FMT_HORA = { hour: '2-digit', minute: '2-digit' };
@@ -409,7 +414,7 @@ function timeTag(ms, texto) {
 
 function rtLabel(rt, status) {
   if (status === 'down' || rt == null) return '';
-  if (rt >= 1000) { const v = (rt / 1000).toFixed(1); return (lang === 'en' ? v : v.replace('.', ',')) + ' s'; }
+  if (rt >= 1000) return dec((rt / 1000).toFixed(1)) + ' s';
   return rt + ' ms';
 }
 
@@ -442,8 +447,8 @@ function renderSkeletons() {
             <span id="barras-ini-${i}"></span>
             <span class="uptime" id="uptime-${i}"></span>
             <span id="barras-fim-${i}"></span>
+            <span class="barra-info" id="barra-info-${i}"></span>
           </div>
-          <p class="barra-info" id="barra-info-${i}" aria-hidden="true"></p>
           <div class="comp-meta">
             <span id="rt-${i}"></span>
             <span id="code-${i}"></span>
@@ -489,9 +494,9 @@ function updateServiceRow(i, result) {
   renderChecks(i, result);
 }
 
-// Detalhe de cada serviço. Um serviço com qualquer verificação falhando abre
-// sozinho (o problema nunca fica atrás de um clique); um saudável recolhe
-// atrás de "N verificações ok".
+// Detalhe de cada serviço. Uma verificação que falhou aparece sempre, sem
+// clique; as que passaram ficam recolhidas. Antes um problema abria a lista
+// inteira — no fotos, vinte linhas de "ok" empurrando os outros serviços.
 function renderChecks(i, result) {
   const panel  = document.getElementById(`checks-${i}`);
   const toggle = document.getElementById(`toggle-${i}`);
@@ -500,7 +505,9 @@ function renderChecks(i, result) {
   const checks = result.checks || [];
   if (!checks.length) { toggle.hidden = true; panel.classList.remove('show'); panel.innerHTML = ''; return; }
 
-  panel.innerHTML = checks.map(c => {
+  // O que falhou primeiro: no fotos são mais de vinte verificações.
+  const ordem = { down: 0, degraded: 1 };
+  panel.innerHTML = checks.slice().sort((a, b) => (ordem[a.status] ?? 2) - (ordem[b.status] ?? 2)).map(c => {
     const e = estadoDe(c.status);
     const quando = c.verificadoEm && Number.isFinite(Date.parse(c.verificadoEm))
       ? ` <span class="check-quando">· ${esc(t('checked_at', '')).trim()} ${timeTag(Date.parse(c.verificadoEm), hora(Date.parse(c.verificadoEm)))}</span>` : '';
@@ -508,7 +515,7 @@ function renderChecks(i, result) {
     <li class="check ${esc(c.status)}">
       <span class="check-ic" aria-hidden="true">${e.ic}</span>
       <span class="check-label"><span class="sr-only">${esc(e.txt)}: </span>${esc(c.label)}${quando}</span>
-      <span class="check-detail">${esc(c.detail || (c.status === 'up' ? t('ok') : e.txt))}</span>
+      ${c.status === 'up' && (!c.detail || c.detail === 'ok') ? '' : `<span class="check-detail">${esc(c.detail || e.txt)}</span>`}
     </li>`;
   }).join('');
 
@@ -518,21 +525,24 @@ function renderChecks(i, result) {
   const semDados = checks.filter(c => c.status === 'unknown').length;
   toggle.hidden = false;
   toggle.classList.toggle('has-problems', problems > 0);
-  const aberto = problems > 0 || panel.classList.contains('show');
-  panel.classList.toggle('show', aberto);
-  toggle.setAttribute('aria-expanded', aberto ? 'true' : 'false');
-  toggle.dataset.rotulo = problems > 0 ? t('n_problems', problems)
+  toggle.dataset.rotulo = problems > 0 ? t('n_problems', problems) + ' ' + t('of_n', checks.length)
     : semDados > 0 ? t('n_no_data', semDados) : t('n_checks_ok', checks.length);
-  toggle.textContent = `${aberto ? '▾' : '▸'} ${toggle.dataset.rotulo}`;
+  abreChecks(panel, toggle, toggle.getAttribute('aria-expanded') === 'true');
+}
+
+function abreChecks(panel, toggle, aberto) {
+  const problemas = toggle.classList.contains('has-problems');
+  panel.classList.toggle('show', aberto || problemas);
+  panel.classList.toggle('so-problemas', problemas && !aberto);
+  toggle.setAttribute('aria-expanded', aberto ? 'true' : 'false');
+  toggle.textContent = `${aberto ? '▾' : '▸'} ${toggle.dataset.rotulo || ''}`;
 }
 
 function toggleChecks(i) {
   const panel  = document.getElementById(`checks-${i}`);
   const toggle = document.getElementById(`toggle-${i}`);
   if (!panel || !toggle) return;
-  const open = panel.classList.toggle('show');
-  toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
-  toggle.textContent = `${open ? '▾' : '▸'} ${toggle.dataset.rotulo || ''}`;
+  abreChecks(panel, toggle, toggle.getAttribute('aria-expanded') !== 'true');
 }
 
 // A versão implantada que o serviço declara (hoje só o fotos, pelo healthz).
@@ -549,19 +559,20 @@ function applyServiceNotes(historico) {
     const el = document.getElementById(`hist-${i}`);
     if (!el) return;
     const partes = [];
+    let selo = '';
     const inc = svcs[s.name] && svcs[s.name].lastIncident;
     if (inc) {
       partes.push(inc.resolved
         ? t('was', esc(statusLabel(inc.severity)), timeTag(Date.parse(inc.endedAt), t('ago', fmtAge(inc.agoMs))), esc(fmtDur(inc.durationMs)))
-        : `<span class="${esc(inc.severity)}">${esc(statusLabel(inc.severity))} ${timeTag(Date.parse(inc.startedAt), t('ago', fmtAge(inc.durationMs)))}</span>`);
+        : `<span class="${esc(inc.severity)}">${esc(statusLabel(inc.severity))} ${timeTag(Date.parse(inc.startedAt), t('ha', fmtAge(inc.durationMs)))}</span>`);
     }
     const r = resultados.find(x => x.name === s.name);
     const v = versaoDe(r);
     const em = v && Date.parse(v.em);
     if (v && Number.isFinite(em) && Date.now() - em < 48 * 3600000) {
-      partes.push(`<span class="selo" title="${esc(t('version'))} ${esc(v.id)}">deploy ${esc(v.tag || v.id.slice(0, 8))} ${timeTag(em, t('ago', fmtAge(Date.now() - em)))}</span>`);
+      selo = `<span class="selo" title="${esc(t('version'))} ${esc(v.id)}">deploy ${esc(v.tag || v.id.slice(0, 8))} ${timeTag(em, t('ago', fmtAge(Date.now() - em)))}</span>`;
     }
-    el.innerHTML = partes.join(' · ');
+    el.innerHTML = partes.join(' · ') + selo;
   });
 }
 
@@ -597,6 +608,11 @@ function renderBarras(barras) {
   if (legenda) {
     legenda.textContent = !barrasAtuais ? t('hist_unavailable')
       : diario ? t('legend_daily', n) : t('legend_hourly', n);
+    // No celular só cabem 30 dias (24 h): a legenda diz o que se vê.
+    if (barrasAtuais) {
+      legenda.innerHTML = `<span class="so-largo">${esc(legenda.textContent)}</span>` +
+        `<span class="so-estreito">${esc(diario ? t('legend_daily', 30) : t('legend_hourly', 24))}</span>`;
+    }
   }
   SERVICES.forEach((s, i) => {
     const el = document.getElementById(`barras-${i}`);
@@ -604,6 +620,9 @@ function renderBarras(barras) {
     const ini = document.getElementById(`barras-ini-${i}`);
     const fim = document.getElementById(`barras-fim-${i}`);
     const up = document.getElementById(`uptime-${i}`);
+    escondeBarra(i);
+    // Sem histórico, as barras não guardam lugar: seria um vão em cada linha.
+    el.hidden = !barrasAtuais;
     if (!barrasAtuais) {
       el.innerHTML = ''; el.className = 'barras';
       el.setAttribute('aria-label', t('hist_of_unavailable', s.name));
@@ -623,18 +642,27 @@ function renderBarras(barras) {
       ? `<span class="so-largo">${esc(t('days_ago', n))}</span><span class="so-estreito">${esc(t('days_ago', 30))}</span>`
       : `<span class="so-largo">${esc(t('hours_ago', n))}</span><span class="so-estreito">${esc(t('hours_ago', 24))}</span>`;
     if (fim) fim.textContent = diario ? t('today') : t('now');
-    if (up) up.textContent = pct == null ? t('no_data_yet') : t('available', fmtPct(pct));
+    // O número cobre todos os períodos com dado, não só os 30 dias que o
+    // celular mostra — e um serviço novo não tem 90 dias para contar.
+    if (up) up.textContent = pct == null ? t('no_data_yet') : t('available_in', fmtPct(pct), lista.length - conta.nd, diario);
   });
 }
 
-// Toque ou passagem do mouse numa barra: a linha abaixo diz o período.
+// Toque ou passagem do mouse numa barra: a linha de baixo troca o resumo pelo
+// período. Uma linha só para isso ficava vazia em cada um dos serviços.
 function mostraBarra(el) {
   if (!barrasAtuais) return;
   const i = Number(el.dataset.i), k = Number(el.dataset.k);
   const info = document.getElementById(`barra-info-${i}`);
   document.querySelectorAll(`#barras-${i} .b.ativa`).forEach(x => x.classList.remove('ativa'));
   el.classList.add('ativa');
-  if (info) info.textContent = descreveBarra(barrasAtuais, SERVICES[i].name, k);
+  if (info) { info.textContent = descreveBarra(barrasAtuais, SERVICES[i].name, k); info.parentElement.classList.add('com-info'); }
+}
+
+function escondeBarra(i) {
+  document.querySelectorAll(`#barras-${i} .b.ativa`).forEach(x => x.classList.remove('ativa'));
+  const info = document.getElementById(`barra-info-${i}`);
+  if (info) { info.textContent = ''; info.parentElement.classList.remove('com-info'); }
 }
 
 // ── Medidor de uptime ───────────────────────────────────────────────────
@@ -695,7 +723,7 @@ function updateBanner(results) {
     .sort((a, b) => (a.status === 'down' ? 0 : 1) - (b.status === 'down' ? 0 : 1));
   const desde = (nome) => {
     const inc = historicoAtual && historicoAtual.services && historicoAtual.services[nome] && historicoAtual.services[nome].lastIncident;
-    return inc && !inc.resolved ? ' ' + t('ago', fmtAge(inc.durationMs)) : '';
+    return inc && !inc.resolved ? ' ' + t('ha', fmtAge(inc.durationMs)) : '';
   };
   let estado, titulo, detalhe;
   if (!ruins.length) {
@@ -708,20 +736,44 @@ function updateBanner(results) {
   } else if (ruins.length === 1) {
     const r = ruins[0];
     estado = r.status; titulo = `${r.name} ${statusLabel(r.status)}${desde(r.name)}`;
-    detalhe = (r.problems && r.problems[0]) || '';
+    detalhe = [esc((r.problems && r.problems[0]) || ''), linkServico(r.name, t('see_service'))].filter(Boolean).join(' · ');
   } else {
     estado = ruins.some(r => r.status === 'down') ? 'down' : 'degraded';
     titulo = t('n_bad', ruins.length);
-    detalhe = ruins.map(r => `${r.name} ${statusLabel(r.status)}${desde(r.name)}`).join(' · ');
+    detalhe = ruins.map(r => linkServico(r.name, `${r.name} ${statusLabel(r.status)}${desde(r.name)}`)).join(' · ');
   }
   faixa.className = `faixa estado-${estado}`;
+  pintaPonto(estado);
   icone.textContent = estadoDe(estado).ic;
   text.textContent = titulo;
-  sub.textContent = detalhe;
+  sub.innerHTML = detalhe;
   anunciar(titulo);
 }
 
+// Com a página comprida, o nome na faixa leva à linha do serviço.
+function linkServico(nome, texto) {
+  const i = SERVICES.findIndex(s => s.name === nome);
+  return i < 0 ? esc(texto) : `<a href="#svc-${i}">${esc(texto)}</a>`;
+}
+
+// O ponto ao lado da marca repete a faixa: fixo no verde, ele dizia "tudo bem"
+// em cima de um serviço fora do ar.
+function pintaPonto(estado) {
+  const el = document.querySelector('.marca-ponto');
+  if (el) el.className = `marca-ponto ${estado}`;
+}
+
+// Nunca houve resposta: sem isto as linhas ficavam em "verificando" e os
+// incidentes em "carregando…" para sempre, como se algo ainda fosse chegar.
+function semRespostaAinda() {
+  showBannerUnknown();
+  SERVICES.forEach((s, i) => pintarEstado(document.getElementById(`lbl-${i}`), 'unknown'));
+  applyThirdParty(null);
+  renderIncidentes(null);
+}
+
 function showBannerUnknown() {
+  pintaPonto('unknown');
   document.getElementById('banner').className = 'faixa estado-unknown';
   document.getElementById('banner-icone').textContent = '?';
   document.getElementById('banner-text').textContent = t('no_answer');
@@ -897,8 +949,8 @@ function renderLatency(data, implantacoes) {
         <div class="lat">
           <span class="lat-name">${esc(name)}${dep.length ? ' <span class="selo">deploy</span>' : ''}</span>
           ${sparkline(pontos, sev, dep)}
-          <span class="lat-trend ${esc(tr.direction)}" title="${esc(t('trend_title'))}">${esc(trendTxt)}</span>
-          <span class="lat-val">p50 ${v.p50} ms · p95 ${v.p95} ms</span>
+          <span class="lat-trend ${esc(tr.direction === 'sem dados' ? '' : tr.direction)}" title="${esc(t('trend_title'))}">${esc(trendTxt)}</span>
+          <span class="lat-val"><span class="so-largo">p50 ${v.p50} ms · p95 ${v.p95} ms</span><span class="so-estreito">${v.p50} · ${v.p95} ms</span></span>
         </div>`;
     }).join('');
 
@@ -918,7 +970,7 @@ function applyThirdParty(data) {
     const r = svcs && svcs.find(x => x.name === s.name);
     pintarEstado(document.getElementById(`tp-lbl-${i}`), r ? r.status : 'unknown');
     const desc = document.getElementById(`tp-desc-${i}`);
-    if (desc && r && r.description) desc.textContent = r.description;
+    if (desc && r && r.description) { desc.textContent = r.description; desc.title = r.description; }
   });
 }
 
@@ -943,7 +995,7 @@ function renderQuotas(data) {
     // Uma barra que não pinta nada lê como "sem dado"; consumo pequeno mas
     // real ganha um fio visível.
     const width = q.pct == null ? 0 : Math.min(100, q.pct > 0 ? Math.max(q.pct, 1.5) : 0);
-    const val = q.used == null ? t('st_unknown') : `${fmt(q.used)} / ${fmt(q.limit)}${q.pct != null ? ` · ${String(q.pct).replace('.', ',')} %` : ''}`;
+    const val = q.used == null ? t('st_unknown') : `${fmt(q.used)} / ${fmt(q.limit)}${q.pct != null ? ` · ${dec(q.pct)} %` : ''}`;
     return `
       <div class="quota">
         <span class="quota-label">${esc(q.label)}</span>
@@ -985,8 +1037,8 @@ function detalheWorkers(data) {
           <tr>
             <th scope="row" title="${esc(w.script)}">${esc(w.script)}</th>
             <td>${fmtNum(w.requests)}</td>
-            <td class="${w.errosPct >= 5 ? 'down' : w.errosPct >= 1 ? 'degraded' : ''}">${fmtNum(w.errors)}${w.errosPct != null ? ` (${String(w.errosPct).replace('.', ',')} %)` : ''}</td>
-            <td>${w.cpuP50Ms == null ? '—' : String(w.cpuP50Ms).replace('.', ',')} / ${w.cpuP99Ms == null ? '—' : String(w.cpuP99Ms).replace('.', ',')} ms</td>
+            <td class="${w.errosPct >= 5 ? 'down' : w.errosPct >= 1 ? 'degraded' : ''}">${fmtNum(w.errors)}${w.errosPct != null ? ` (${dec(w.errosPct)} %)` : ''}</td>
+            <td>${w.cpuP50Ms == null ? '—' : dec(w.cpuP50Ms)} / ${w.cpuP99Ms == null ? '—' : dec(w.cpuP99Ms)} ms</td>
           </tr>`).join('')}
         </tbody>
       </table>`;
@@ -1005,7 +1057,7 @@ function detalheWorkers(data) {
       <div class="por-hora">
         <p class="por-hora-titulo">${esc(t('hourly_title', ph.script))}</p>
         <div class="barras curtas" role="img" aria-label="${esc(t('hourly_aria', ph.script, fmtNum(tot.r), fmtNum(tot.e), cpuMax))}">${barras}</div>
-        <p class="panel-empty">${esc(t('hourly_sum', fmtNum(tot.r), fmtNum(tot.e), lang === 'en' ? String(cpuMax) : String(cpuMax).replace('.', ',')))}</p>
+        <p class="panel-empty">${esc(t('hourly_sum', fmtNum(tot.r), fmtNum(tot.e), dec(cpuMax)))}</p>
       </div>`;
   }
   const dobj = data.durableObjects;
@@ -1069,7 +1121,7 @@ async function runChecks(manual) {
       // Sem resposta NÃO é "tudo offline": as linhas mantêm o último estado
       // conhecido e a idade dele segue visível. Se nunca houve estado, a
       // faixa diz que não sabe — em vez de pintar treze serviços de vermelho.
-      if (ultimaVarredura == null) showBannerUnknown();
+      if (ultimaVarredura == null) semRespostaAinda();
     }
   }
 
@@ -1093,7 +1145,7 @@ async function runChecks(manual) {
       aplicarPainel(painel);
     } catch (e) {
       ok = false;
-      if (ultimaVarredura == null) showBannerUnknown();
+      if (ultimaVarredura == null) semRespostaAinda();
     }
   } else {
     await lerStatus();
@@ -1120,7 +1172,7 @@ function pintaBotaoTema() {
   btn.textContent = rotuloTema(atual);
   btn.setAttribute('aria-label', t('theme_aria', rotuloTema(atual)));
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.content = atual === 'light' ? '#f4efe6' : '#0d0c0a';
+  if (meta) meta.content = atual === 'light' ? '#f0ece8' : '#0a0a0a';
 }
 
 function salvaPref(k, v) {
@@ -1148,7 +1200,7 @@ function toggleLang() {
   resultados.forEach(r => updateServiceRow(SERVICES.findIndex(s => s.name === r.name), r));
   if (ultimoPainel) desenharPainel(ultimoPainel);
   if (resultados.length) updateBanner(resultados);
-  else if (ultimaVarredura == null && falhasSeguidas > 0) showBannerUnknown();
+  else if (ultimaVarredura == null && falhasSeguidas > 0) semRespostaAinda();
   const btn = document.getElementById('btn-refresh');
   if (btn && !checking) btn.textContent = t('refresh');
   const ok = document.getElementById('sub-ok-btn');
@@ -1201,6 +1253,7 @@ function hideSubscribe() {
   mostra('inscricao', false);
   document.getElementById('btn-inscrever').setAttribute('aria-expanded', 'false');
   document.getElementById('sub-email').value = '';
+  document.getElementById('sub-email').removeAttribute('aria-invalid');
   document.getElementById('btn-inscrever').focus();
 }
 
@@ -1215,6 +1268,7 @@ async function doSubscribe() {
   const email = input.value.trim();
   if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     showSubError(t('sub_bad_email'));
+    input.setAttribute('aria-invalid', 'true');
     input.focus();
     return;
   }
@@ -1226,6 +1280,7 @@ async function doSubscribe() {
   const btn = document.getElementById('sub-ok-btn');
   btn.disabled = true;
   btn.textContent = '…';
+  input.removeAttribute('aria-invalid');
   mostra('sub-error', false);
   try {
     const res = await fetch('/api/subscribe', {
@@ -1349,6 +1404,13 @@ document.addEventListener('click', (ev) => {
 document.addEventListener('pointerover', (ev) => {
   const el = ev.target instanceof Element ? ev.target.closest('.b[data-action="barra"]') : null;
   if (el) mostraBarra(el);
+});
+// Saiu das barras com o mouse: volta o resumo. No toque fica, senão sumia ao
+// levantar o dedo.
+document.addEventListener('pointerout', (ev) => {
+  if (ev.pointerType === 'touch' || !(ev.target instanceof Element)) return;
+  const barras = ev.target.closest('.barras[id^="barras-"]');
+  if (barras && !(ev.relatedTarget instanceof Element && barras.contains(ev.relatedTarget))) escondeBarra(barras.id.slice(7));
 });
 // Formulário de verdade: Enter envia, e o navegador trata o campo como tal.
 document.getElementById('sub-form').addEventListener('submit', (ev) => {
