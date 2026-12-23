@@ -115,6 +115,7 @@ describe('/api/painel', () => {
 });
 
 const quota = await import('../functions/api/quota-stats.js');
+const HOJE = new Date().toISOString().slice(0, 10);
 
 describe('/api/quota-stats — o que a Cloudflare já mede de cada Worker', () => {
   function cloudflare({ doQuebrado = false } = {}) {
@@ -127,7 +128,7 @@ describe('/api/quota-stats — o que a Cloudflare já mede de cada Worker', () =
           return new Response(JSON.stringify({ data: { viewer: { accounts: [{ durableObjectsInvocationsAdaptiveGroups: [{ sum: { requests: 340 }, dimensions: { scriptName: 'fotos' } }] }] } } }));
         }
         if (q.includes('pagesFunctionsInvocationsAdaptiveGroups')) {
-          return new Response(JSON.stringify({ data: { viewer: { accounts: [{ pagesFunctionsInvocationsAdaptiveGroups: [{ sum: { requests: 400, errors: 2 }, dimensions: { scriptName: 'x' } }] }] } } }));
+          return new Response(JSON.stringify({ data: { viewer: { accounts: [{ pagesFunctionsInvocationsAdaptiveGroups: [{ sum: { requests: 400, errors: 2 }, dimensions: { scriptName: 'x', date: HOJE } }] }] } } }));
         }
         if (q.includes('datetimeHour')) {
           return new Response(JSON.stringify({ data: { viewer: { accounts: [{ workersInvocationsAdaptive: [
@@ -137,8 +138,8 @@ describe('/api/quota-stats — o que a Cloudflare já mede de cada Worker', () =
         }
         if (q.includes('workersInvocationsAdaptive')) {
           return new Response(JSON.stringify({ data: { viewer: { accounts: [{ workersInvocationsAdaptive: [
-            { sum: { requests: 180, errors: 4 }, quantiles: { cpuTimeP50: 1200, cpuTimeP99: 39100 }, dimensions: { scriptName: 'fotos' } },
-            { sum: { requests: 900, errors: 0 }, quantiles: { cpuTimeP50: 800, cpuTimeP99: 3000 }, dimensions: { scriptName: 'status-agendador' } },
+            { sum: { requests: 180, errors: 4 }, quantiles: { cpuTimeP50: 1200, cpuTimeP99: 39100 }, dimensions: { scriptName: 'fotos', date: HOJE } },
+            { sum: { requests: 900, errors: 0 }, quantiles: { cpuTimeP50: 800, cpuTimeP99: 3000 }, dimensions: { scriptName: 'status-agendador', date: HOJE } },
           ] }] } } }));
         }
         return new Response(JSON.stringify({ data: { viewer: { accounts: [{}] } } }));

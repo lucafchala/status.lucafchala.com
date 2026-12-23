@@ -776,7 +776,7 @@ export function dominioOuWorker(label, primary, h) {
 }
 
 // Homelab: um notebook em casa atrás de um Cloudflare Tunnel. NÃO é sondado
-// daqui. Quem mede é o homelab-watchdog, um Worker com cron próprio de 5 min
+// daqui. Quem mede é o homelab-vigia, um Worker com cron próprio de 5 min
 // na Cloudflare, que só declara `down` depois de 3 falhas seguidas; esta
 // varredura lê o veredito dele. Sondar o túnel direto duplicaria a medida com
 // um critério pior (uma tentativa, sem histerese) e poria o endereço do
@@ -1334,7 +1334,7 @@ async function quotaEntries(origin) {
         quiesceOnRecovery: true,
         ownerOnly: true,
         problems: q.status === 'up' ? [] : [
-          `${q.label}: ${q.pct}% usado${q.remaining != null ? ` · restam ${q.remaining.toLocaleString('pt-BR')}` : ''}${q.period === 'dia' ? ' hoje (zera à meia-noite UTC)' : ''}`,
+          `${q.label}: ${q.pct}% usado${q.remaining != null ? ` · restam ${q.remaining.toLocaleString('pt-BR')}` : ''}${q.period === 'mes' ? ' no mês (zera no dia 1º; o que passar é cobrado)' : ''}`,
         ],
       });
     }
