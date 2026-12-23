@@ -412,7 +412,10 @@ export async function lerCotas(context) {
 
   const [usageResult, certs] = await Promise.all([
     collectUsage(token, accountTag).catch(e => ({ usage: {}, errors: [motivo('uso da conta', e)] })),
-    collectCerts(token, accountTag).catch(e => [{ zone: '—', status: 'unknown', detail: `não verificado (${e.message})` }]),
+    collectCerts(token, accountTag).catch(e => {
+      console.error('quota-stats: certificados:', e);
+      return [{ zone: '—', status: 'unknown', detail: `não verificado (${porque(e)})` }];
+    }),
   ]);
 
   const quotas = buildQuotas(usageResult.usage);

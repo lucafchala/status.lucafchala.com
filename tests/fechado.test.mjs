@@ -54,6 +54,7 @@ describe('o evento fechado do álbum (checkEventosFechados)', () => {
       const r = await status.checkEventosFechados(L, B, indice('/festa'));
       assert.equal(r.status, 'down', vaza);
       assert.doesNotMatch(r.detail, /foto|aberto|vaz/i);
+      assert.doesNotMatch(r.detail, /\//, 'o endereço do evento não vai aos inscritos');
     }
   });
 

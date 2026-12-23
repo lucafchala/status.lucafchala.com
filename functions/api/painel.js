@@ -35,7 +35,7 @@ async function secao(nome, fn) {
 }
 
 // As barras de 90 dias mudam devagar (só o dia de hoje anda) e cada leitura
-// custa ~1.200 linhas lidas no D1 (13 serviços × 90 dias). Cache próprio de
+// custa ~1.200 linhas lidas no D1 (uns 15 serviços × 90 dias). Cache próprio de
 // 10 min, para não pagar isso a cada minuto de cada colo.
 export const BARRAS_CACHE_S = 600;
 

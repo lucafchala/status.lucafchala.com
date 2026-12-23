@@ -212,6 +212,38 @@ describe('envio', () => {
     assert.equal(assuntos.slice(1).filter((s) => /CRÍTICO/.test(s)).length, 1, assuntos.join(' | '));
   });
 
+  test('item da fila espera a linha voltar a ser lida, sem perder o aviso nem gastar escrita', async () => {
+    const kv = fakeKV({ last_status: JSON.stringify({ Vigia: 'up' }) });
+    let recusa = true;
+    const m = mundo({ resend: () => (recusa ? new Response('', { status: 500 }) : new Response('{}')) });
+    await status.detectAndNotify(ENV(kv), [svc('Vigia', 'down')], ORIGIN);
+    recusa = false;
+    const escritas = kv.writesOf('alert_pending');
+    clock += 10 * 60_000;
+    await status.detectAndNotify(ENV(kv), [svc('Vigia', 'unknown')], ORIGIN);
+    assert.ok(kv._store.has('alert_pending'));
+    assert.equal(kv.writesOf('alert_pending'), escritas);
+    assert.equal(m.lotes.length, 1);
+    clock += 10 * 60_000;
+    await status.detectAndNotify(ENV(kv), [svc('Vigia', 'down')], ORIGIN);
+    assert.equal(m.lotes.length, 2, 'o aviso sai quando a linha volta');
+  });
+
+  test('D1 fora: responde a varredura, mas não alerta contra o last_status parado do KV', async () => {
+    const kv = fakeKV({ last_status: JSON.stringify({ Paste: 'down', Keys: 'down' }) });
+    const m = mundo();
+    const antes = globalThis.caches, espera = [];
+    globalThis.caches = { default: { match: async () => undefined, put: async () => {} } };
+    try {
+      const DB = { prepare() { throw new Error('D1 fora'); }, batch() { throw new Error('D1 fora'); }, exec() { throw new Error('D1 fora'); } };
+      const r = await status.onRequestGet({ env: ENV(kv, { STATUS_DB: DB }), request: new Request(`${ORIGIN}/api/status`), waitUntil: (p) => espera.push(p) });
+      assert.equal(r.status, 200);
+      await Promise.all(espera);
+    } finally { globalThis.caches = antes; }
+    assert.equal(m.lotes.length, 0);
+    assert.equal(kv.writesOf('last_status'), 0);
+  });
+
   test('envio recusado não gasta o cooldown, e a próxima varredura tenta de novo', async () => {
     const kv = fakeKV({ last_status: JSON.stringify({ Proof: 'up' }) });
     let recusa = true;

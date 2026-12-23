@@ -14,8 +14,8 @@
 const SERVICES = [
   { name: 'GitHub',       api: 'https://www.githubstatus.com/api/v2/status.json',     page: 'https://www.githubstatus.com' },
   { name: 'Cloudflare',   cloudflare: true,                                            page: 'https://www.cloudflarestatus.com' },
-  { name: 'Claude',       api: 'https://status.anthropic.com/api/v2/status.json',     page: 'https://status.anthropic.com' },
-  { name: 'Resend',       api: 'https://status.resend.com/api/v2/status.json', fallbackUrl: 'https://resend.com', page: 'https://status.resend.com' },
+  { name: 'Claude',       api: 'https://status.claude.com/api/v2/status.json',     page: 'https://status.claude.com' },
+  { name: 'Resend',       api: 'https://resend-status.com/api/v2/status.json', fallbackUrl: 'https://resend.com', page: 'https://resend-status.com' },
   { name: 'Google Drive', google: 'https://www.google.com/appsstatus/dashboard/incidents.json', product: 'Google Drive', page: 'https://www.google.com/appsstatus/dashboard/' },
 ];
 

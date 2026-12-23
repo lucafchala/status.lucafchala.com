@@ -3,7 +3,7 @@
 // O dashboard mostra a latência do instante em que a varredura rodou. Isso
 // responde "está lento agora?", mas não responde a pergunta que costuma vir
 // antes de um incidente: "está ficando lento?". Um serviço que saiu de 300ms
-// para 1800ms continua verde — está dentro do orçamento de DEGRADED_MS — e
+// para 1800ms continua verde — lentidão não é queda (LENTO_GRAVE_MS) — e
 // mesmo assim é o aviso mais antecipado que existe de que algo vai quebrar.
 //
 // Nada aqui faz medição nova: `rt` já é medido em probePrimary() a cada
@@ -11,8 +11,8 @@
 // módulo só o guarda.
 //
 // ORÇAMENTO DE ESCRITA — a restrição que define o desenho:
-// as escritas em KV são o limite mais apertado do plano gratuito (1000/dia,
-// compartilhado com o site de fotos), e varredura acontece a cada disparo do
+// as escritas em KV são o recurso mais apertado (1 mi/mês no Workers Paid; 1000/dia se a conta
+// voltar ao gratuito; compartilhado com o site de fotos), e varredura acontece a cada disparo do
 // cron (10 min, nominal) e a cada pedido de visitante que erra o cache. Gravar
 // a cada varredura custaria de 144 a milhares de escritas/dia para uma série
 // temporal que ninguém olha nesse detalhe. Por isso a amostra é gravada no
