@@ -35,8 +35,8 @@ const GRUPOS = ['principal', 'apps', 'infra'];
 const THIRD_PARTY = [
   { name: 'GitHub',       page: 'https://www.githubstatus.com' },
   { name: 'Cloudflare',   page: 'https://www.cloudflarestatus.com' },
-  { name: 'Claude',       page: 'https://status.anthropic.com' },
-  { name: 'Resend',       page: 'https://status.resend.com' },
+  { name: 'Claude',       page: 'https://status.claude.com' },
+  { name: 'Resend',       page: 'https://resend-status.com' },
   { name: 'Google Drive', page: 'https://www.google.com/appsstatus/dashboard/' },
 ];
 
@@ -1143,6 +1143,9 @@ async function runChecks(manual) {
       if (modoRetrato && painel.status && Array.isArray(painel.status.services)) aplicarStatus(painel.status);
       else await lerStatus();
       aplicarPainel(painel);
+      // Agendador parado: o painel só lê, e é este pedido que faz a varredura de
+      // socorro (uma a cada 4 min no máximo, pela trava global).
+      if (retratoAtrasado) await lerStatus();
     } catch (e) {
       ok = false;
       if (ultimaVarredura == null) semRespostaAinda();

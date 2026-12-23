@@ -103,7 +103,9 @@ export async function probePrimary(url, marker, { graveMs = LENTO_GRAVE_MS, conf
     const text = await res.text();
     if (rt > graveMs && confirmar) {
       const outra = await probePrimary(url, marker, { graveMs, confirmar: false });
-      return outra.rt < rt ? outra : { status: 'degraded', statusCode: code, rt, detail: `resposta muito lenta (${rt}ms)`, text };
+      // Uma segunda leitura rápida que FALHOU não é "melhor": a primeira trouxe
+      // a página. Só a que veio boa apaga a lentidão.
+      return outra.status === 'up' ? outra : { status: 'degraded', statusCode: code, rt, detail: `resposta muito lenta (${rt}ms)`, text };
     }
     if (rt > graveMs)                     return { status: 'degraded', statusCode: code, rt, detail: `resposta muito lenta (${rt}ms)`, text };
     if (text.length < 200)                return { status: 'degraded', statusCode: code, rt, detail: 'resposta vazia', text };
@@ -679,7 +681,7 @@ async function checkStatusCode(label, url, expected) {
 // sozinha quando o dono cria um, sem configuração aqui. Contratos com o fotos:
 // a classe `al-fechado` no cartão e o `id="ac-form"` na tela do pedido.
 //
-// O detalhe é neutro de propósito ("página inesperada"): a linha de um
+// O detalhe é neutro de propósito ("página inesperada", sem o endereço): a linha de um
 // serviço vai aos assinantes, e um alerta não deve anunciar que um evento
 // fechado ficou aberto. O dono abre o fotos e vê. Busca por texto (includes),
 // não por expressão: é conteúdo de página, não URL.
@@ -719,8 +721,8 @@ export async function checkEventosFechados(label, base, primary) {
   const r = await Promise.all(hrefs.map((h) => confereEventoFechado(base + h)));
   let status = 'up';
   for (const x of r) status = worst(status, x.status);
-  const problemas = r.map((x, i) => (x.status === 'up' ? '' : `${hrefs[i]}: ${x.detail}`)).filter(Boolean);
-  return { label, status, detail: problemas.length ? problemas.join(' · ') : `${hrefs.length} fechado${hrefs.length > 1 ? 's' : ''}, pedido de acesso no ar` };
+  const problemas = r.map((x) => (x.status === 'up' ? '' : x.detail)).filter(Boolean);
+  return { label, status, detail: problemas.length ? [...new Set(problemas)].join(' · ') : `${hrefs.length} fechado${hrefs.length > 1 ? 's' : ''}, pedido de acesso no ar` };
 }
 
 // O mesmo Worker do fotos, sem as regras da zona lucafchala.com (WAF, bot
@@ -1079,21 +1081,10 @@ async function checkService(svc, env, anterior) {
 // ---------------------------------------------------------------------------
 // Piso entre varreduras REAIS, em memória do isolate
 // ---------------------------------------------------------------------------
-// O cache de borda tem 30 s, mas a chave dele é a URL INTEIRA — query incluída.
-// Isso é proposital: é assim que o cron do GitHub Actions força uma varredura
-// fresca, acrescentando `?t=<aleatório>`.
-//
-// O problema é que essa porta não é só do cron. Qualquer pessoa acrescenta uma
-// query aleatória e provoca uma varredura COMPLETA: são ~20 fetches de saída
-// para os subdomínios do dono a cada requisição. Um laço de curl vira, de
-// graça, um amplificador contra a própria infraestrutura que este painel existe
-// para vigiar — e ainda queima a cota de requisições do Pages.
-//
-// O piso fecha a porta sem tirar a chave do cron: um pedido que fura o cache de
-// borda recebe o resultado da última varredura DESTE isolate se ela for recente
-// demais, em vez de disparar outra. O cron roda a cada 10 min e nunca esbarra
-// nisso; o painel aberto (que pede a cada 2–10 min) também não. Só o laço de curl
-// esbarra — que é exatamente quem deveria.
+// Só vale sem o retrato (sem STATUS_DB, ou com o D1 fora): com ele, quem
+// segura é a trava global. O cache de borda tem 30 s e chave fixa, mas é por
+// colo; sem um piso, um laço de curl espalhado provocaria uma varredura
+// COMPLETA (~20 fetches para os subdomínios do dono) a cada cache vencido.
 //
 // Estado de módulo, então vale por isolate: um atacante distribuído ainda
 // consegue algum fanout. O que ele NÃO consegue mais é multiplicar sem limite
@@ -1223,14 +1214,18 @@ export async function onRequestGet(context) {
     } catch (e) {
       // D1 fora do ar não pode apagar o painel: cai para o comportamento de
       // antes do retrato (varredura por pedido, com cache e piso por isolate).
-      console.error('retrato indisponível; varredura por pedido', e);
+      // Sem alertas: com o D1 fora, o único last_status legível é o do KV,
+      // parado desde a mudança para o D1 (#55), e a comparação com ele mandava
+      // "RECUPERADO" de queda antiga. A varredura seguinte com o D1 de pé detecta.
+      console.error('retrato indisponível; varredura por pedido, sem alertas', e);
+      return semRetrato(context, { alertar: false });
     }
   }
   return semRetrato(context);
 }
 
 // Sem STATUS_DB: o comportamento de sempre.
-async function semRetrato(context) {
+async function semRetrato(context, { alertar = true } = {}) {
   const cache = caches.default;
   // Chave fixa: com a URL inteira, `?x=<qualquer coisa>` furava o cache e cada
   // isolate novo fazia uma varredura completa justo quando o D1 está fora.
@@ -1273,7 +1268,7 @@ async function semRetrato(context) {
     },
   });
   context.waitUntil(cache.put(cacheKey, res.clone()));
-  context.waitUntil(detectAndNotify(context.env, services, new URL(context.request.url).origin));
+  if (alertar) context.waitUntil(detectAndNotify(context.env, services, new URL(context.request.url).origin));
   return res;
 }
 
@@ -1532,7 +1527,12 @@ export async function detectAndNotify(env, services, origin, { latenciaNoD1 = fa
   // CRÍTICO a todo inscrito. Item da fila também respeita o cooldown.
   const fila = await readPending(KV);
   const pending = [];
+  // Linha sem leitura nesta varredura (`unknown`, ou a quota-stats fora do ar)
+  // não "deixou de ser verdade": espera na fila, sem gastar tentativa.
+  const semLeitura = (name) => !current[name] && (semDados.some((s) => s.name === name) || (quotas === null && isOwnerOnlyName(name)));
+  const espera = [];
   for (const c of fila) {
+    if (semLeitura(c.name)) { espera.push(c); continue; }
     if (!current[c.name] || current[c.name].status !== c.to || transitions.some((t) => t.name === c.name)) continue;
     // Item com `dest` é a sobra de um envio que saiu em parte: o cooldown já
     // foi gasto por esse mesmo envio, e checá-lo aqui engoliria a sobra.
@@ -1560,7 +1560,7 @@ export async function detectAndNotify(env, services, origin, { latenciaNoD1 = fa
   for (const a of adiadosAntes) {
     if (transitions.some((t) => t.name === a.name)) continue;
     // Sem leitura nesta varredura não é "deixou de ser verdade": espera.
-    if (!current[a.name]) { if (semDados.some((s) => s.name === a.name)) adiados.push(a); continue; }
+    if (!current[a.name]) { if (semLeitura(a.name)) adiados.push(a); continue; }
     if (current[a.name].status !== a.to) continue;
     if (await emCooldown(a.name, a.to)) adiados.push(a);
     else candidates.push(a);
@@ -1571,7 +1571,9 @@ export async function detectAndNotify(env, services, origin, { latenciaNoD1 = fa
   }
   const changes = [...candidates, ...pending];
   if (changes.length === 0) {
-    if (fila.length) await writePending(KV, []);
+    // Só esperando não grava: uma linha muda por horas não pode custar uma
+    // escrita de KV por varredura (o TTL da fila é o limite da espera).
+    if (fila.length > espera.length) await writePending(KV, espera);
     return;
   }
 
@@ -1626,7 +1628,7 @@ export async function detectAndNotify(env, services, origin, { latenciaNoD1 = fa
   }
   // Fila só é gravada quando há o que lembrar ou o que limpar: zero escrita
   // em estado normal.
-  if (retry.length || fila.length) await writePending(KV, retry);
+  if (retry.length || fila.length) await writePending(KV, [...espera, ...retry]);
 }
 
 const ADIADOS_KEY = 'alert_adiado';
