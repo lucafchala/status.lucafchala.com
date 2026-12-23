@@ -212,7 +212,7 @@ const HTML_EN = {
   h_third: 'Third-party services',
   third_note: 'that the ecosystem depends on',
   h_quotas: 'Cloudflare account quotas',
-  quotas_note: 'today, UTC window',
+  quotas_note: 'this month, included in the plan',
   legend_aria: 'Bar legend',
   lg_up: 'operational', lg_degraded: 'degraded', lg_down: 'down', lg_nd: 'no data',
   loading: 'loading…',

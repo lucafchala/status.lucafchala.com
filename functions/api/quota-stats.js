@@ -1,9 +1,9 @@
-// Cloudflare free-tier headroom + TLS certificate expiry for the account.
+// Cloudflare usage vs. what the plan includes + TLS certificate expiry.
 //
-// Why this exists: the tightest limit on the free plan is 1,000 KV writes/day,
-// and it is shared account-wide with the fotos site. Exhausting it doesn't fail
-// loudly — writes simply start erroring — so the headroom has to be visible
-// *before* it runs out. Same for KV storage, Workers requests and D1 rows.
+// Why this exists: the allowance is shared by every Worker, Pages Function, KV
+// and D1 of the account. Since 2026-12-01 the account is on Workers Paid, where
+// passing the allowance doesn't stop anything, it is billed — so it has to be
+// visible *before* it becomes a line on the invoice.
 //
 // Everything here comes from the Cloudflare API, which needs a read-only token
 // (Account Analytics:Read for the usage numbers; Zone:Read + SSL and
@@ -13,7 +13,7 @@
 //
 // Not tracked, on purpose:
 //   • Bandwidth — Cloudflare Pages serves static assets with *unlimited*
-//     bandwidth on the free plan, so there is no quota to report.
+//     bandwidth on every plan, so there is no quota to report.
 //   • Pages builds (500/month) — counting them means paginating every
 //     deployment of every project on every sweep; the cost isn't worth a limit
 //     a personal site never approaches.
@@ -21,23 +21,27 @@
 const CF_API = 'https://api.cloudflare.com/client/v4';
 const TIMEOUT_MS = 8000;
 
-// Free-plan limits. `period: 'dia'` resets at UTC midnight (which is why the
-// daily window below is computed in UTC, not America/Sao_Paulo).
+// O incluído no Workers Paid, que a conta assina desde 01/12/2026
+// (developers.cloudflare.com/{kv,workers,d1}/platform/pricing, lido em 23/12/2026).
+// Até então valiam os tetos diários do plano grátis; com eles, um dia de 75 mil
+// requisições no álbum mandaria ATENÇÃO sem nada perto do fim. Se a conta voltar
+// ao grátis, voltam os tetos por dia (1 mil escritas de KV, 100 mil requisições).
+// O mês é o do calendário, em UTC: a assinatura começou no dia 1º.
 const GB = 1024 ** 3;
 const LIMITS = {
-  kvWrites:       { limit: 1000,    period: 'dia',   label: 'KV · escritas' },
-  kvReads:        { limit: 100000,  period: 'dia',   label: 'KV · leituras' },
-  kvDeletes:      { limit: 1000,    period: 'dia',   label: 'KV · exclusões' },
-  kvLists:        { limit: 1000,    period: 'dia',   label: 'KV · listagens' },
+  kvWrites:       { limit: 1e6,     period: 'mes',   label: 'KV · escritas' },
+  kvReads:        { limit: 10e6,    period: 'mes',   label: 'KV · leituras' },
+  kvDeletes:      { limit: 1e6,     period: 'mes',   label: 'KV · exclusões' },
+  kvLists:        { limit: 1e6,     period: 'mes',   label: 'KV · listagens' },
   kvStorage:      { limit: 1 * GB,  period: 'total', label: 'KV · armazenamento', bytes: true },
-  workerRequests: { limit: 100000,  period: 'dia',   label: 'Workers + Pages · requisições' },
-  d1RowsRead:     { limit: 5000000, period: 'dia',   label: 'D1 · linhas lidas' },
-  d1RowsWritten:  { limit: 100000,  period: 'dia',   label: 'D1 · linhas escritas' },
+  workerRequests: { limit: 10e6,    period: 'mes',   label: 'Workers + Pages · requisições' },
+  d1RowsRead:     { limit: 25e9,    period: 'mes',   label: 'D1 · linhas lidas' },
+  d1RowsWritten:  { limit: 50e6,    period: 'mes',   label: 'D1 · linhas escritas' },
   d1Storage:      { limit: 5 * GB,  period: 'total', label: 'D1 · armazenamento', bytes: true },
 };
 
-// A quota is worth acting on well before it's gone: at 75% there's still a day
-// to shed load, at 95% the next sweep may already be failing writes.
+// A quota is worth acting on well before it's gone. Monthly rows stop at
+// `degraded`: past the allowance the site keeps working and the excess is billed.
 const WARN_PCT = 75;
 const CRIT_PCT = 95;
 
@@ -50,15 +54,13 @@ const CERT_WARN_DAYS = 30;
 // instead of showing a reassuring green it hasn't earned.
 const RANK = { unknown: 0, up: 0, degraded: 1, down: 2 };
 
-function utcDayWindow() {
-  const now = new Date();
-  const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-  return {
-    since: start.toISOString(),
-    until: now.toISOString(),
-    sinceDate: start.toISOString().slice(0, 10),
-    untilDate: now.toISOString().slice(0, 10),
-  };
+// As consultas de fluxo vêm do dia 1º até agora, separadas por `date`: a mesma
+// resposta dá o mês (cota) e o dia (o detalhe "Por Worker, hoje"), sem gastar
+// outra subrequest do painel. A API guarda 31 dias, então o mês inteiro cabe.
+function janelas(now = new Date()) {
+  const dia = now.toISOString().slice(0, 10);
+  const mes = dia.slice(0, 8) + '01';
+  return { dia, mes: { since: `${mes}T00:00:00.000Z`, until: now.toISOString() }, mesData: { sinceDate: mes, untilDate: dia }, diaData: { sinceDate: dia, untilDate: dia }, dia0: { since: `${dia}T00:00:00.000Z`, until: now.toISOString() } };
 }
 
 function cfFetch(path, token) {
@@ -84,7 +86,7 @@ async function gql(token, accountTag, query, variables) {
 }
 
 const Q_KV_OPS = `query($accountTag:String!,$since:Time!,$until:Time!){viewer{accounts(filter:{accountTag:$accountTag}){
-  kvOperationsAdaptiveGroups(limit:100,filter:{datetime_geq:$since,datetime_leq:$until}){sum{requests}dimensions{actionType}}
+  kvOperationsAdaptiveGroups(limit:1000,filter:{datetime_geq:$since,datetime_leq:$until}){sum{requests}dimensions{actionType}}
 }}}`;
 
 const Q_KV_STORAGE = `query($accountTag:String!,$sinceDate:Date!,$untilDate:Date!){viewer{accounts(filter:{accountTag:$accountTag}){
@@ -92,11 +94,11 @@ const Q_KV_STORAGE = `query($accountTag:String!,$sinceDate:Date!,$untilDate:Date
 }}}`;
 
 const Q_WORKERS = `query($accountTag:String!,$since:Time!,$until:Time!){viewer{accounts(filter:{accountTag:$accountTag}){
-  workersInvocationsAdaptive(limit:100,filter:{datetime_geq:$since,datetime_leq:$until}){sum{requests errors}quantiles{cpuTimeP50 cpuTimeP99}dimensions{scriptName}}
+  workersInvocationsAdaptive(limit:5000,filter:{datetime_geq:$since,datetime_leq:$until}){sum{requests errors}quantiles{cpuTimeP50 cpuTimeP99}dimensions{scriptName date}}
 }}}`;
 
 const Q_D1 = `query($accountTag:String!,$sinceDate:Date!,$untilDate:Date!){viewer{accounts(filter:{accountTag:$accountTag}){
-  d1AnalyticsAdaptiveGroups(limit:100,filter:{date_geq:$sinceDate,date_leq:$untilDate}){sum{rowsRead rowsWritten}dimensions{databaseId}}
+  d1AnalyticsAdaptiveGroups(limit:1000,filter:{date_geq:$sinceDate,date_leq:$untilDate}){sum{rowsRead rowsWritten}dimensions{databaseId}}
 }}}`;
 
 // Armazenamento do D1: a cota (5 GB) é o TOTAL da conta, e `d1AnalyticsAdaptiveGroups`
@@ -129,11 +131,11 @@ const Q_DO = `query($accountTag:String!,$since:Time!,$until:Time!){viewer{accoun
 
 // Pages Functions (este painel: /api/*) moram num dataset À PARTE do de
 // Workers — verificado em produção: workersInvocationsAdaptive só trazia o
-// `fotos`. Mas o teto de 100 mil requisições/dia do plano gratuito é de
+// `fotos`. Mas o incluído no plano (10 milhões de requisições/mês) é de
 // Workers E Pages Functions somados; sem esta consulta a cota
 // "Workers · requisições" subcontava justamente o painel.
 const Q_PAGES = `query($accountTag:String!,$since:Time!,$until:Time!){viewer{accounts(filter:{accountTag:$accountTag}){
-  pagesFunctionsInvocationsAdaptiveGroups(limit:100,filter:{datetime_geq:$since,datetime_leq:$until}){sum{requests errors}dimensions{scriptName}}
+  pagesFunctionsInvocationsAdaptiveGroups(limit:5000,filter:{datetime_geq:$since,datetime_leq:$until}){sum{requests errors}dimensions{scriptName date}}
 }}}`;
 
 // Worker detalhado hora a hora (o que mais importa acompanhar).
@@ -178,7 +180,8 @@ function somaTamanhoD1(rows) {
 }
 
 async function collectUsage(token, accountTag) {
-  const w = utcDayWindow();
+  const w = janelas();
+  const deHoje = (rows) => rows.filter(r => r?.dimensions?.date === w.dia);
   const usage = {};
   // O texto cru do erro da API vai para o log; o payload (público) leva o
   // conjunto de dados e um motivo classificado.
@@ -188,15 +191,15 @@ async function collectUsage(token, accountTag) {
   const ontem = new Date(agora.getTime() - 24 * 3600_000);
   const desde = new Date(agora.getTime() - D1_STORAGE_DIAS * 86400_000).toISOString().slice(0, 10);
   const [kvOps, kvStore, workers, d1, d1Store, hora, dobj, pages] = await Promise.all([
-    gql(token, accountTag, Q_KV_OPS, { since: w.since, until: w.until }).catch(e => { errors.push(motivo('KV ops', e)); return null; }),
-    gql(token, accountTag, Q_KV_STORAGE, { sinceDate: w.sinceDate, untilDate: w.untilDate }).catch(e => { errors.push(motivo('KV storage', e)); return null; }),
-    gql(token, accountTag, Q_WORKERS, { since: w.since, until: w.until }).catch(e => { errors.push(motivo('Workers', e)); return null; }),
-    gql(token, accountTag, Q_D1, { sinceDate: w.sinceDate, untilDate: w.untilDate }).catch(e => { errors.push(motivo('D1', e)); return null; }),
-    gql(token, accountTag, Q_D1_STORAGE, { sinceDate: desde, untilDate: w.untilDate }).catch(e => { errors.push(motivo('D1 storage', e)); return null; }),
+    gql(token, accountTag, Q_KV_OPS, w.mes).catch(e => { errors.push(motivo('KV ops', e)); return null; }),
+    gql(token, accountTag, Q_KV_STORAGE, w.diaData).catch(e => { errors.push(motivo('KV storage', e)); return null; }),
+    gql(token, accountTag, Q_WORKERS, w.mes).catch(e => { errors.push(motivo('Workers', e)); return null; }),
+    gql(token, accountTag, Q_D1, w.mesData).catch(e => { errors.push(motivo('D1', e)); return null; }),
+    gql(token, accountTag, Q_D1_STORAGE, { sinceDate: desde, untilDate: w.dia }).catch(e => { errors.push(motivo('D1 storage', e)); return null; }),
     gql(token, accountTag, Q_WORKER_HORA, { since: ontem.toISOString(), until: agora.toISOString(), script: WORKER_DETALHADO })
       .catch(e => { errors.push(motivo(`${WORKER_DETALHADO} por hora`, e)); return null; }),
-    gql(token, accountTag, Q_DO, { since: w.since, until: w.until }).catch(e => { errors.push(motivo('Durable Objects', e)); return null; }),
-    gql(token, accountTag, Q_PAGES, { since: w.since, until: w.until }).catch(e => { errors.push(motivo('Pages Functions', e)); return null; }),
+    gql(token, accountTag, Q_DO, w.dia0).catch(e => { errors.push(motivo('Durable Objects', e)); return null; }),
+    gql(token, accountTag, Q_PAGES, w.mes).catch(e => { errors.push(motivo('Pages Functions', e)); return null; }),
   ]);
 
   if (kvOps) {
@@ -214,11 +217,12 @@ async function collectUsage(token, accountTag) {
     usage.kvKeys    = sumMax(rows, 'keyCount');
   }
   if (workers) {
-    const rows = workers.workersInvocationsAdaptive || [];
-    usage.workerRequests = sumOf(rows, 'requests');
+    const doMes = workers.workersInvocationsAdaptive || [];
+    const rows = deHoje(doMes);
+    usage.workerRequests = sumOf(doMes, 'requests');
     usage.workerErrors   = sumOf(rows, 'errors');
     // CPU quantiles are per-script; the account-level signal we want is the
-    // worst p99 across scripts, since that's what approaches the 10 ms ceiling.
+    // worst p99 across scripts, since that's the one worth looking into.
     const p99s = rows.map(r => r?.quantiles?.cpuTimeP99).filter(v => typeof v === 'number');
     usage.cpuP99Us = p99s.length ? Math.max(...p99s) : null;
     // A mesma consulta já vinha por Worker e era somada: o detalhe sai de
@@ -239,12 +243,12 @@ async function collectUsage(token, accountTag) {
       .sort((a, b) => b.requests - a.requests);
   }
   if (pages) {
-    const rows = pages.pagesFunctionsInvocationsAdaptiveGroups || [];
+    const doMes = pages.pagesFunctionsInvocationsAdaptiveGroups || [];
+    const rows = deHoje(doMes);
     const req = sumOf(rows, 'requests');
     const err = sumOf(rows, 'errors');
-    usage.pagesRequests = req;
-    // Entra na mesma cota: o teto é da conta, Workers e Pages somados.
-    if (typeof usage.workerRequests === 'number' && typeof req === 'number') usage.workerRequests += req;
+    // Entra na mesma cota: o incluído é da conta, Workers e Pages somados.
+    if (typeof usage.workerRequests === 'number') usage.workerRequests += sumOf(doMes, 'requests');
     if (usage.porWorker && req) {
       usage.porWorker.push({
         script: 'Pages Functions', requests: req, errors: err,
@@ -346,9 +350,9 @@ function pct(used, limit) {
   return Math.round((used / limit) * 1000) / 10;
 }
 
-function quotaStatus(p) {
+function quotaStatus(p, period) {
   if (p == null) return 'unknown';
-  if (p >= CRIT_PCT) return 'down';
+  if (p >= CRIT_PCT && period !== 'mes') return 'down';
   if (p >= WARN_PCT) return 'degraded';
   return 'up';
 }
@@ -366,7 +370,7 @@ function buildQuotas(usage) {
       limit: def.limit,
       pct: p,
       remaining: typeof used === 'number' ? Math.max(0, def.limit - used) : null,
-      status: quotaStatus(p),
+      status: quotaStatus(p, def.period),
     };
   });
 }
@@ -437,7 +441,7 @@ export async function lerCotas(context) {
     // Surfaced rather than swallowed: a dataset we couldn't read is itself
     // worth knowing about, since it silently hides a quota.
     errors: usageResult.errors,
-    note: 'Cotas do plano gratuito, janela diária em UTC. Banda não é medida (Pages tem tráfego ilimitado).',
+    note: 'Incluído no plano pago (Workers Paid), contado do dia 1º em UTC. Passar do incluído não para nada: é cobrado. Banda não é medida (Pages tem tráfego ilimitado).',
     checkedAt: new Date().toISOString(),
   };
 

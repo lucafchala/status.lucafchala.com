@@ -1334,7 +1334,7 @@ async function quotaEntries(origin) {
         quiesceOnRecovery: true,
         ownerOnly: true,
         problems: q.status === 'up' ? [] : [
-          `${q.label}: ${q.pct}% usado${q.remaining != null ? ` · restam ${q.remaining.toLocaleString('pt-BR')}` : ''}${q.period === 'dia' ? ' hoje (zera à meia-noite UTC)' : ''}`,
+          `${q.label}: ${q.pct}% usado${q.remaining != null ? ` · restam ${q.remaining.toLocaleString('pt-BR')}` : ''}${q.period === 'mes' ? ' no mês (zera no dia 1º; o que passar é cobrado)' : ''}`,
         ],
       });
     }
