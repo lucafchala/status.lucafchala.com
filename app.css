@@ -446,6 +446,8 @@ a:hover { color: var(--accent-forte); }
   .barras { height: 24px; }
   .faixa { padding: 14px; }
   .faixa.estado-checking .faixa-texto { min-height: 73px; }
+  /* Em inglês a frase cabe numa linha; reservar duas fazia a página subir depois. */
+  :lang(en) .faixa.estado-checking .faixa-texto { min-height: 48px; }
   .idade-linha { min-height: 34px; }
   /* Os quatro botões do topo numa linha só, também em 360 px. */
   .topo-acoes .btn { padding-left: 10px; padding-right: 10px; }

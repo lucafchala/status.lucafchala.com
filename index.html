@@ -29,6 +29,10 @@
   <link rel="preload" as="font" type="font/woff2" href="/fonts/inter-latin-wght-normal.3100e775e8.woff2" crossorigin />
   <link rel="stylesheet" href="/app.css" />
   <script src="/tema.js" data-cfasync="false"></script>
+  <!-- blocking="render" (só vale no <head>): a primeira pintura espera os dois. Sem
+       isso, quem abre em inglês via a página em português antes, e o texto pulava. -->
+  <script src="/uptime.js" defer blocking="render" data-cfasync="false"></script>
+  <script src="/app.js" defer blocking="render" data-cfasync="false"></script>
 </head>
 <body>
 
@@ -208,7 +212,5 @@
   <p class="rodape-nota" id="rodape-nota">Verificação própria: monitoramento de serviços sem monitor de terceiros.</p>
 </footer>
 
-<script src="/uptime.js" defer data-cfasync="false"></script>
-<script src="/app.js" defer data-cfasync="false"></script>
 </body>
 </html>
