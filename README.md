@@ -187,6 +187,7 @@ Add bindings/secrets in the Cloudflare Pages project settings (or `npx wrangler 
 ```
 .
 ├── index.html                       # Static dashboard markup (no inline script/style — strict CSP)
+├── 404.html                         # Wrong address: without it, Pages answers the dashboard with a 200
 ├── app.js / app.css / tema.js       # The dashboard's script, styles, and the pre-paint theme
 ├── uptime.js                        # The uptime meter's math (mean, window, colour thresholds) — one copy, used by app.js and /api/resumo
 ├── cancelar.css                     # Styles of the unsubscribe / confirm pages (Functions; same strict CSP)
