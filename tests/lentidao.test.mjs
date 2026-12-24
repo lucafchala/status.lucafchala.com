@@ -24,18 +24,19 @@ function comAtrasos(atrasos) {
 
 describe('lentidão não é degradado', () => {
   test('resposta lenta, mas dentro do teto: continua operacional, sem segunda sonda', async () => {
+    // Folga larga até o teto: com 40 ms, uma máquina ocupada reprovava o teste.
     const pedidos = comAtrasos([60]);
-    const r = await status.probePrimary('https://x.test/', 'Luca', { graveMs: 100 });
+    const r = await status.probePrimary('https://x.test/', 'Luca', { graveMs: 3000 });
     assert.equal(r.status, 'up');
-    assert.ok(r.rt >= 60);
+    assert.ok(r.rt >= 55); // o relógio do setTimeout pode acordar um instante antes
     assert.equal(pedidos(), 1);
   });
 
   test('uma leitura acima do teto é confirmada: a segunda, boa, vale', async () => {
-    const pedidos = comAtrasos([150, 5]);
-    const r = await status.probePrimary('https://x.test/', 'Luca', { graveMs: 100 });
+    const pedidos = comAtrasos([700, 5]);
+    const r = await status.probePrimary('https://x.test/', 'Luca', { graveMs: 600 });
     assert.equal(r.status, 'up');
-    assert.ok(r.rt < 100);
+    assert.ok(r.rt < 600);
     assert.equal(pedidos(), 2);
   });
 

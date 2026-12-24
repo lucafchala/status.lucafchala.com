@@ -55,6 +55,17 @@ describe('página estática × CSP estrita', () => {
     assert.doesNotMatch(HTML, /<script\b[^>]*>[^<\s]/i, 'script com corpo inline');
   });
 
+  // Sem o 404.html, a Cloudflare Pages responde o painel, com 200, para qualquer endereço errado.
+  test('404.html existe, não tem script e só carrega o que é da casa', () => {
+    const html = ler('404.html');
+    assert.doesNotMatch(html, /<script|<style|\sstyle=|\son[a-z]+=/i);
+    for (const [, href] of html.matchAll(/<link\b[^>]*href="([^"]+)"/gi)) {
+      assert.match(href, /^\//);
+      assert.ok(existsSync(new URL('.' + href, raiz)), href);
+    }
+    assert.match(html, /<a href="\/">/);
+  });
+
   test('index.html só carrega recursos da própria origem', () => {
     const recursos = [...HTML.matchAll(/<(?:script|link)\b[^>]*(?:src|href)="([^"]+)"/gi)]
       .filter((m) => !/rel="(canonical|sitemap|author)"/.test(m[0]))
