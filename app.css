@@ -161,6 +161,9 @@ a:hover { color: var(--accent-forte); }
   font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; font-weight: 500;
   font-size: clamp(22px, 5vw, 30px); line-height: 1.15;
 }
+/* O lugar da frase do estado normal fica reservado até a primeira resposta:
+   sem isto a página inteira descia quando ela chegava. */
+.faixa.estado-checking .faixa-texto { min-height: 57px; }
 .faixa-detalhe { font-size: 12px; color: var(--muted); margin-top: 4px; }
 .faixa-detalhe:empty { display: none; }
 .faixa-detalhe a { color: inherit; display: inline-block; padding: 3px 0; }
@@ -403,6 +406,21 @@ a:hover { color: var(--accent-forte); }
   .barras.diario .b { border-radius: 2px; }
 }
 
+/* A lista já ocupa a altura que vai ter enquanto a primeira resposta não
+   chega: sem isto, o resto da página pulava para baixo duas vezes. Só durante
+   a verificação e só com JavaScript, para nunca sobrar um buraco. */
+@media (scripting: enabled) {
+  .wrap:has(.estado-checking) #services-list { min-height: 2600px; }
+  .wrap:has(.estado-checking) .componente { min-height: 150px; }
+}
+@media (scripting: enabled) and (min-width: 720px) {
+  .wrap:has(.estado-checking) #services-list { min-height: 1610px; }
+  .wrap:has(.estado-checking) .componente { min-height: 157px; }
+}
+@media (scripting: enabled) and (min-width: 1100px) {
+  .wrap:has(.estado-checking) #services-list { min-height: 1105px; }
+}
+
 @keyframes pulso { 0%, 100% { opacity: 0.45; } 50% { opacity: 1; } }
 
 /* Celular: 30 barras em vez de 90 (e 24 em vez de 48), que é o que cabe
@@ -427,6 +445,10 @@ a:hover { color: var(--accent-forte); }
   .componente { padding: 12px 14px 10px; }
   .barras { height: 24px; }
   .faixa { padding: 14px; }
+  .faixa.estado-checking .faixa-texto { min-height: 73px; }
+  .idade-linha { min-height: 34px; }
+  /* Os quatro botões do topo numa linha só, também em 360 px. */
+  .topo-acoes .btn { padding-left: 10px; padding-right: 10px; }
   .tabela { font-size: 10px; }
   .tabela th, .tabela td { padding-left: 6px; }
   .tabela td, .tabela thead th { white-space: normal; }
@@ -475,3 +497,9 @@ a:hover { color: var(--accent-forte); }
   width: 44px; height: 44px; border: 0; background: none; color: #c5cbe6; font-size: 20px; cursor: pointer;
 }
 .destaque-link:focus-visible, .destaque-x:focus-visible { outline: 2px solid #f9de4b; outline-offset: -4px; }
+/* No celular, uma linha só: o título já diz a turma, e "Ver o álbum" já diz que
+   ele está no ar. Com tudo, a faixa tomava quatro linhas. */
+@media (max-width: 480px) {
+  .destaque-k, .destaque-r { display: none; }
+  .destaque-link { padding: 8px 44px 8px 12px; }
+}

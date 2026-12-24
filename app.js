@@ -216,6 +216,7 @@ const HTML_EN = {
   legend_aria: 'Bar legend',
   lg_up: 'operational', lg_degraded: 'degraded', lg_down: 'down', lg_nd: 'no data',
   loading: 'loading…',
+  by: 'Site by', privacy: 'Privacy', privacy_link: 'Privacy notice',
   checking_all: 'Checking services…',
   history: 'history',
 };
@@ -1353,7 +1354,10 @@ function pintaDestaque() {
   const tit = document.createElement('span');
   const b = document.createElement('b');
   b.textContent = d.titulo;
-  tit.append(b, t('destaque_no_ar'));
+  const noAr = document.createElement('span');
+  noAr.className = 'destaque-r';
+  noAr.textContent = t('destaque_no_ar');
+  tit.append(b, noAr);
   const ver = document.createElement('span');
   ver.className = 'destaque-ver';
   ver.textContent = t('destaque_ver');
