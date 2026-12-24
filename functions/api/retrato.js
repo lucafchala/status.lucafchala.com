@@ -115,6 +115,53 @@ export async function gravarEstado(DB, KV, chave, valor) {
   await KV.put(chave, valor);
 }
 
+// A lista de inscritos (`subscribers`). Com o D1, mora em `estado`, e quem a
+// muda usa `mudarInscritos`: o UPDATE só casa se o valor ainda for o que foi
+// lido. No KV não havia como: era ler, mexer e gravar por cima, então duas
+// confirmações juntas perdiam uma, e um cancelamento podia ser desfeito. Uma
+// trava não bastaria, porque a leitura do KV pode vir velha por até um minuto.
+export const INSCRITOS_KEY = 'subscribers';
+const TENTATIVAS_INSCRITOS = 6;
+
+// Ilegível não é vazia: valor corrompido lança, e ninguém grava por cima dele.
+function lerLista(raw) {
+  const lista = raw ? JSON.parse(raw) : [];
+  if (!Array.isArray(lista)) throw new Error('subscribers: valor não é uma lista');
+  return lista;
+}
+
+export async function lerInscritos(DB, KV) {
+  return lerLista(await lerEstado(DB, KV, INSCRITOS_KEY));
+}
+
+// `mudar(lista)` devolve a lista nova, ou null para não gravar nada. Pode rodar
+// mais de uma vez (a cada disputa perdida), então não pode ter efeito fora dela.
+export async function mudarInscritos(DB, KV, mudar) {
+  if (!DB) {
+    const nova = mudar(lerLista(await KV.get(INSCRITOS_KEY)));
+    if (nova) await KV.put(INSCRITOS_KEY, JSON.stringify(nova));
+    return;
+  }
+  await garantirEsquema(DB);
+  for (let i = 0; i < TENTATIVAS_INSCRITOS; i++) {
+    const row = await DB.prepare('SELECT valor FROM estado WHERE chave = ?').bind(INSCRITOS_KEY).first();
+    // Sem linha no D1, a lista ainda é a do KV: a primeira mudança a traz.
+    const nova = mudar(lerLista(row ? row.valor : await KV.get(INSCRITOS_KEY)));
+    if (!nova) return;
+    const valor = JSON.stringify(nova);
+    const r = row
+      ? await DB.prepare('UPDATE estado SET valor = ? WHERE chave = ? AND valor = ?').bind(valor, INSCRITOS_KEY, row.valor).run()
+      : await DB.prepare('INSERT OR IGNORE INTO estado (chave, valor) VALUES (?, ?)').bind(INSCRITOS_KEY, valor).run();
+    if (r?.meta?.changes !== 1) continue;
+    // O KV fica como cópia, para voltar atrás sem perder ninguém e para não
+    // guardar o endereço de quem saiu. Custa a mesma escrita de antes, e uma
+    // falha aqui não desfaz o que o D1 já aceitou.
+    await KV.put(INSCRITOS_KEY, valor).catch((e) => console.error('subscribers: cópia no KV falhou', e));
+    return;
+  }
+  throw new Error('subscribers: disputa demais, nada foi gravado');
+}
+
 // A vez de varrer. `UPDATE … WHERE ate <= agora` é atômico no D1 (SQLite com
 // um escritor só): de dois pedidos simultâneos, um muda a linha e o outro
 // encontra `ate` já no futuro e muda zero. Custa uma linha escrita por

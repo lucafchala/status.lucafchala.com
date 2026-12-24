@@ -29,17 +29,9 @@
 // same-origin: o clique de um clique da RFC 8058 vem do cliente de e-mail, sem
 // contexto do site. Quem tem o token está na caixa de entrada do endereço.
 
-const TOKEN_RE = /^[0-9a-f-]{36}$/i; // crypto.randomUUID()
+import { lerInscritos, mudarInscritos } from './retrato.js';
 
-/** Lê a lista e acha o índice do token. Sem efeito colateral. */
-async function lookup(KV, token) {
-  // 1 read — guard the parse so corrupt KV can't 500 the endpoint
-  const raw = await KV.get('subscribers');
-  let subs = [];
-  try { subs = raw ? JSON.parse(raw) : []; } catch { subs = []; }
-  if (!Array.isArray(subs)) subs = [];
-  return { subs, idx: subs.findIndex(s => s && s.token === token) };
-}
+const TOKEN_RE = /^[0-9a-f-]{36}$/i; // crypto.randomUUID()
 
 export async function onRequestGet({ request, env }) {
   const KV = env.STATUS_KV;
@@ -47,11 +39,15 @@ export async function onRequestGet({ request, env }) {
 
   if (!KV || !token || !TOKEN_RE.test(token)) return page({ state: 'invalid' });
 
-  const { subs, idx } = await lookup(KV, token);
-  if (idx === -1) return page({ state: 'invalid' });
+  let sub;
+  try { sub = (await lerInscritos(env.STATUS_DB, KV)).find((s) => s && s.token === token); } catch (e) {
+    console.error('unsubscribe: lista ilegível', e);
+    return page({ state: 'fora' }, 503);
+  }
+  if (!sub) return page({ state: 'invalid' });
 
   // Confirmação. O único efeito de abrir este link é ver esta página.
-  return page({ state: 'confirm', email: subs[idx].email, token });
+  return page({ state: 'confirm', email: sub.email, token });
 }
 
 export async function onRequestPost({ request, env }) {
@@ -67,17 +63,21 @@ export async function onRequestPost({ request, env }) {
 
   if (!KV || !token || !TOKEN_RE.test(token)) return page({ state: 'invalid' }, 400);
 
-  const { subs, idx } = await lookup(KV, token);
+  let email = '';
   // Já cancelado é SUCESSO, não erro: o botão de um clique pode ser acionado
   // duas vezes, e a segunda não pode dizer "link inválido" a quem de fato já
   // não está mais na lista. Idempotência é requisito da RFC 8058.
-  if (idx === -1) return page({ state: 'done' });
-
-  const { email } = subs[idx];
-  subs.splice(idx, 1);
-
-  // 1 write
-  await KV.put('subscribers', JSON.stringify(subs));
+  try {
+    await mudarInscritos(env.STATUS_DB, KV, (subs) => {
+      const sub = subs.find((s) => s && s.token === token);
+      email = sub ? sub.email : '';
+      return sub ? subs.filter((s) => s !== sub) : null;
+    });
+  } catch (e) {
+    // Dizer "cancelada" sem ter gravado deixaria a pessoa recebendo e-mail.
+    console.error('unsubscribe: lista não gravada', e);
+    return page({ state: 'fora' }, 503);
+  }
 
   return page({ state: 'done', email });
 }
@@ -89,16 +89,16 @@ function esc(s) {
 }
 
 /**
- * @param {{ state: 'confirm'|'done'|'invalid', email?: string, token?: string }} opts
+ * @param {{ state: 'confirm'|'done'|'invalid'|'fora', email?: string, token?: string }} opts
  */
 function page({ state, email = '', token = '' }, status = 200) {
   const confirm = state === 'confirm';
   const done = state === 'done';
 
-  const title = done ? 'Inscrição cancelada' : confirm ? 'Cancelar inscrição' : 'Erro';
+  const title = done ? 'Inscrição cancelada' : confirm ? 'Cancelar inscrição' : state === 'fora' ? 'Tente de novo' : 'Erro';
   const heading = done
     ? 'Inscrição <em>cancelada</em>'
-    : confirm ? 'Cancelar <em>inscrição</em>?' : 'Link <em>inválido</em>';
+    : confirm ? 'Cancelar <em>inscrição</em>?' : state === 'fora' ? 'Tente <em>de novo</em>' : 'Link <em>inválido</em>';
 
   const body = done
     ? `<p class="msg">${email ? `Inscrição de ${esc(email)} cancelada.` : 'Inscrição cancelada.'}</p>`
@@ -109,7 +109,9 @@ function page({ state, email = '', token = '' }, status = 200) {
            <input type="hidden" name="token" value="${esc(token)}">
            <button type="submit">Cancelar inscrição</button>
          </form>`
-      : '<p class="msg">Link inválido ou já utilizado.</p>';
+      : state === 'fora'
+        ? '<p class="msg">Não deu para cancelar agora. Abra o mesmo link daqui a alguns minutos.</p>'
+        : '<p class="msg">Link inválido ou já utilizado.</p>';
 
   return new Response(`<!DOCTYPE html><html lang="pt-BR"><head>
   <meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>

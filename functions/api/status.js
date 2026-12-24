@@ -14,7 +14,7 @@
 // this writer and that reader can never drift apart.
 import { HISTORY_KEY, readHistory, trimHistory } from './status-history.js';
 import { LATENCY_KEY, readLatency, trimLatency, shouldSample, buildSample } from './latency-trends.js';
-import { lerRetrato, tomarVez, gravarVarredura, marcarAgendador, lerEstado, gravarEstado, RETRATO_TTL_MS } from './retrato.js';
+import { lerRetrato, tomarVez, gravarVarredura, marcarAgendador, lerEstado, gravarEstado, lerInscritos, RETRATO_TTL_MS } from './retrato.js';
 
 const TIMEOUT_MS  = 10000;
 // Lentidão não é defeito (16/12/2026). A sonda roda de um colo da Cloudflare
@@ -1675,11 +1675,10 @@ async function sendAlerts(env, changes, soPara = null) {
   // devendo na fila. Antes o alerta saía só para o dono e contava como enviado.
   let subscribers = [];
   let ilegivel = false;
-  try { subscribers = JSON.parse(await KV.get('subscribers') || '[]') || []; } catch (e) {
+  try { subscribers = await lerInscritos(env.STATUS_DB, KV); } catch (e) {
     ilegivel = true;
     console.error('subscribers: leitura falhou', e);
   }
-  if (!Array.isArray(subscribers)) subscribers = [];
 
   // Cota e TLS vão só para o dono; o resto, para todos. Um inscrito sem nada
   // público nesta rodada não recebe e-mail.

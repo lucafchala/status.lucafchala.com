@@ -6,6 +6,8 @@
 // para quem manda `X-Status-Token` igual ao segredo STATUS_ADMIN_TOKEN (o
 // próprio painel lê a configuração do ambiente e não precisa disto).
 
+import { lerInscritos } from './retrato.js';
+
 function tokenConfere(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string' || !a || a.length !== b.length) return false;
   let diff = 0;
@@ -25,20 +27,14 @@ export async function onRequestGet({ request, env }) {
   let pendingAlerts = null;
   try {
     if (env.STATUS_KV) {
-      // One read that does double duty: it proves the binding answers AND
-      // reports how many people would actually receive an alert. A subscriber
-      // list that silently emptied looks identical to a healthy one from the
-      // outside, right up until an outage goes unannounced.
-      const raw = await env.STATUS_KV.get('subscribers');
-      kvOk = true;
-      try {
-        const parsed = raw ? JSON.parse(raw) : [];
-        subscribers = Array.isArray(parsed) ? parsed.length : null;
-      } catch {
-        subscribers = null; // corrupt value — reported as unknown, not as zero
-      }
       // Alertas que o Resend recusou e aguardam nova tentativa (status.js).
-      try { const p = JSON.parse(await env.STATUS_KV.get('alert_pending') || '[]'); pendingAlerts = Array.isArray(p) ? p.length : null; } catch { pendingAlerts = null; }
+      const fila = await env.STATUS_KV.get('alert_pending');
+      kvOk = true;
+      try { const p = JSON.parse(fila || '[]'); pendingAlerts = Array.isArray(p) ? p.length : null; } catch { pendingAlerts = null; }
+      // Quantos receberiam um alerta: uma lista que esvaziou calada parece
+      // saudável por fora até a queda que ninguém fica sabendo. Ilegível (D1
+      // fora, valor corrompido) é null, nunca zero.
+      try { subscribers = (await lerInscritos(env.STATUS_DB, env.STATUS_KV)).length; } catch { subscribers = null; }
     }
   } catch { kvOk = false; }
 
