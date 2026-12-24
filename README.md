@@ -238,6 +238,7 @@ Add bindings/secrets in the Cloudflare Pages project settings (or `npx wrangler 
     ├── cota-mensal.test.mjs         # Quotas on Workers Paid: month vs. today, over the allowance is a warning
     ├── homelab.test.mjs             # Homelab: read from its watchdog, "sem dados" never down, never an e-mail, no address leaked
     ├── alertas.test.mjs             # alert rules (cooldown per state, batches, retry queue, owner-only), third parties, double opt-in, healthz redaction
+    ├── guardas.test.mjs             # rules no suite noticed when broken on purpose: alert floor/queue/in-memory cooldown, HTML escaping in mails, probe retry, Access redirect, sign-up limits, healthz empty token
     └── d1.mjs                       # D1 over real SQLite (node:sqlite) for the tests
 ```
 
