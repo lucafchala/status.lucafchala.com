@@ -10,6 +10,7 @@
 // desta própria página já garante.
 
 import { pendingKey, MAX_SUBSCRIBERS, welcomeHtml } from './subscribe.js';
+import { mudarInscritos } from './retrato.js';
 
 const ID_RE = /^[0-9a-f]{32}$/;
 const TOKEN_RE = /^[0-9a-f-]{36}$/i;
@@ -40,26 +41,28 @@ export async function onRequestPost({ request, env }) {
   const p = await lerPendente(KV, id, token);
   if (!p) return page({ state: 'invalid' }, 400);
 
-  const raw = await KV.get('subscribers');
-  let subs = [];
-  try { subs = raw ? JSON.parse(raw) : []; } catch { subs = []; }
-  if (!Array.isArray(subs)) subs = [];
-
-  // Clique duplo, ou dois links pedidos: já está na lista é SUCESSO.
-  const existente = subs.find((s) => s && s.email === p.email);
-  if (existente) {
-    await KV.delete(pendingKey(id)).catch(() => {});
-    return page({ state: 'done', email: p.email });
+  let resultado = '';
+  try {
+    await mudarInscritos(env.STATUS_DB, KV, (subs) => {
+      // Clique duplo, ou dois links pedidos: já está na lista é SUCESSO.
+      if (subs.some((s) => s && s.email === p.email)) { resultado = 'ja'; return null; }
+      if (subs.length >= MAX_SUBSCRIBERS) { resultado = 'cheia'; return null; }
+      resultado = 'nova';
+      const agora = new Date().toISOString();
+      // O token do link vira o token de cancelamento: quem tem um tem o outro.
+      return [...subs, { email: p.email, token, subscribedAt: agora, confirmedAt: agora }];
+    });
+  } catch (e) {
+    // O pendente fica: o mesmo link serve para a próxima tentativa.
+    console.error('confirm: lista não gravada', e);
+    return page({ state: 'fora' }, 503);
   }
-  if (subs.length >= MAX_SUBSCRIBERS) {
-    console.error(`confirm recusado: lista no teto (${subs.length})`);
+  if (resultado === 'cheia') {
+    console.error(`confirm recusado: lista no teto (${MAX_SUBSCRIBERS})`);
     return page({ state: 'full' }, 503);
   }
-
-  // O token do link vira o token de cancelamento: quem tem um tem o outro.
-  subs.push({ email: p.email, token, subscribedAt: new Date().toISOString(), confirmedAt: new Date().toISOString() });
-  await KV.put('subscribers', JSON.stringify(subs));
   await KV.delete(pendingKey(id)).catch(() => {});
+  if (resultado === 'ja') return page({ state: 'done', email: p.email });
 
   // Boas-vindas com o link de cancelamento. Falhar aqui não desfaz a
   // inscrição: ela já está confirmada, e cada alerta traz o mesmo link.
@@ -94,7 +97,7 @@ function esc(s) {
 }
 
 /**
- * @param {{ state: 'confirm'|'done'|'invalid'|'full', email?: string, id?: string, token?: string }} opts
+ * @param {{ state: 'confirm'|'done'|'invalid'|'full'|'fora', email?: string, id?: string, token?: string }} opts
  */
 function page({ state, email = '', id = '', token = '' }, status = 200) {
   const T = {
@@ -109,6 +112,8 @@ function page({ state, email = '', id = '', token = '' }, status = 200) {
       `<p class="msg">${esc(email)} vai receber os avisos de mudança de status.</p>`],
     full: ['Lista fechada', 'Lista <em>fechada</em>',
       '<p class="msg">A lista de inscrições está temporariamente fechada. Tente mais tarde.</p>'],
+    fora: ['Tente de novo', 'Tente <em>de novo</em>',
+      '<p class="msg">Não deu para gravar a inscrição agora. Abra o mesmo link daqui a alguns minutos: ele vale por 24 horas.</p>'],
     invalid: ['Erro', 'Link <em>inválido</em>',
       '<p class="msg">Link inválido, expirado (vale 24 horas) ou já utilizado. Peça um novo na página de status.</p>'],
   }[state];

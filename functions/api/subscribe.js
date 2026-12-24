@@ -23,7 +23,7 @@
 // está na mão (cabeçalho, memória do isolate, a leitura que já ia acontecer)
 // ou, no teto diário, com uma linha no D1, que tem cem vezes mais folga.
 
-import { contarNoDia } from './retrato.js';
+import { contarNoDia, lerInscritos } from './retrato.js';
 
 // Teto de e-mails de confirmação por dia (fuso de São Paulo), para o site
 // inteiro. A trava por IP é por isolate e por endereço: um atacante com
@@ -215,10 +215,11 @@ export async function onRequestPost({ request, env }) {
   }
 
   // 1 read — guard the parse so corrupt KV can't 500 the endpoint
-  const raw = await KV.get('subscribers');
-  let subs = [];
-  try { subs = raw ? JSON.parse(raw) : []; } catch { subs = []; }
-  if (!Array.isArray(subs)) subs = [];
+  let subs;
+  try { subs = await lerInscritos(env.STATUS_DB, KV); } catch (e) {
+    console.error('subscribe: lista ilegível', e);
+    return json({ error: 'Serviço de inscrição indisponível no momento.' }, 503);
+  }
 
   const chave = chaveDoEndereco(email);
   if (subs.some(s => s && typeof s.email === 'string' && chaveDoEndereco(s.email) === chave)) return json(PENDENTE);
