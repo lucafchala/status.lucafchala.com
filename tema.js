@@ -22,7 +22,8 @@
   if (lang !== 'pt' && lang !== 'en') lang = /^pt/i.test(navigator.language || '') ? 'pt' : 'en';
   d.setAttribute('data-theme', tema);
   d.lang = lang === 'en' ? 'en' : 'pt-BR';
-  window.lfPrefs = { theme: tema, lang: lang, save: salva };
+  // `escolha` relê o cookie: a página pode voltar à tela sem rodar isto de novo (app.js → acompanhaEscolha).
+  window.lfPrefs = { theme: tema, lang: lang, save: salva, escolha: function (k) { return cookie('lf_' + k); } };
 })();
 
 // O aviso de álbum (app.js → mostraDestaque) já sai pedido e lido daqui, para a
