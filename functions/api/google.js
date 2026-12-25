@@ -29,9 +29,11 @@ export function leRelatorio(texto) {
   const situacao = linha[1];
   if (situacao === 1) return { status: 'up' };
   if (situacao !== 2 && situacao !== 3) return null;
+  const todo = situacao === 2;
+  const marca = linha[4] ? `${todo ? 'enganoso' : 'enganosas'} (pedir dado pessoal ou empurrar programa)` : (todo ? 'perigoso' : 'perigosas');
   return {
-    status: situacao === 2 ? 'down' : 'degraded',
-    problema: `o Google marcou ${situacao === 2 ? 'o site' : 'páginas deste site'} como ${linha[4] ? 'enganoso (pede dado pessoal ou empurra programa)' : 'perigoso'}. Veja "Problemas de segurança" no Search Console`,
+    status: todo ? 'down' : 'degraded',
+    problema: `o Google marcou ${todo ? 'o site inteiro' : 'algumas páginas deste site'} como ${marca}. Veja "Problemas de segurança" no Search Console`,
   };
 }
 

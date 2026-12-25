@@ -45,8 +45,9 @@ describe('a leitura do relatório', () => {
   test('nada perigoso, algumas páginas, o site inteiro', () => {
     assert.deepEqual(leRelatorio(resposta(1)), { status: 'up' });
     assert.equal(leRelatorio(resposta(3, true)).status, 'degraded');
-    assert.match(leRelatorio(resposta(3, true)).problema, /páginas deste site como enganoso/);
+    assert.match(leRelatorio(resposta(3, true)).problema, /algumas páginas deste site como enganosas/);
     assert.equal(leRelatorio(resposta(2)).status, 'down');
+    assert.match(leRelatorio(resposta(2)).problema, /o site inteiro como perigoso\./);
   });
 
   test('sem dados, a página do robô e formato novo não dizem nada', () => {

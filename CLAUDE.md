@@ -9,7 +9,7 @@ The ecosystem's status page: a static page plus Cloudflare Pages Functions that 
 | `index.html`, `app.js`, `app.css`, `tema.js`, `uptime.js` | Page. `uptime.js` is the meter's math (mean / window / colour thresholds) and the daily bars' colour (`classeDia`: the day follows the same ruler as the meter, turning amber again only when slow sweeps are ≥ 5 % of the day — `LIMIAR_LENTAS`), shared by `app.js`, `resumo.js` and `retrato.js` — change the rule there, not in either caller. `tema.js` is sync in `<head>` (theme/lang before paint, `window.lfPrefs`); `app.js` does everything else |
 | `404.html` | Wrong address. Without it, Cloudflare Pages answers `index.html` with a 200 for any path. No script; styled by `cancelar.css` |
 | `functions/api/status.js` | `SERVICES` (what's checked, the markers), the sweep (`varrer`), change detection and alerts (`detectAndNotify` → `sendAlerts`) |
-| `functions/api/painel.js` | Everything the page reads, in one call (same origin only: no CORS, ~90 KB) |
+| `functions/api/painel.js` | Everything the page reads, in one call (same origin only: no CORS; ~275 KB of JSON, ~21 KB on the wire) |
 | `functions/api/resumo.js` | Tiny public summary with `Access-Control-Allow-Origin: *` for other sites (dash's status dots, plus `uptime: { h24, h48 }`; the homepage no longer shows live status). Reads D1 only; never sweeps |
 | `functions/api/destaque.js` | fotos' album launch notice, fetched **server-side** from `fotos.lucafchala.com/api/destaque` and sanitised; same origin only, no CORS. Requested once from `<head>` (`preload` + `tema.js`, `window.lfDestaque`) and drawn by `app.js` (`mostraDestaque` / `pintaDestaque`) into `#destaque` |
 | `functions/api/retrato.js` | D1 snapshot, global sweep lock, bars |
