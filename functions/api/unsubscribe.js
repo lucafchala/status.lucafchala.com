@@ -122,13 +122,13 @@ function page({ state, email = '', token = '' }, status = 200) {
   <link rel="icon" href="/favicon.svg" type="image/svg+xml"/>
   <link rel="stylesheet" href="/cancelar.css"/>
   </head>
-  <body><div class="wrap">
+  <body><main class="wrap">
     <h1>${heading}</h1>
     ${body}
     <p class="voltar">
       <a href="https://status.lucafchala.com">← voltar ao status</a>
     </p>
-  </div></body></html>`, {
+  </main></body></html>`, {
     status,
     headers: {
       'Content-Type': 'text/html;charset=UTF-8',

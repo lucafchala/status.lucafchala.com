@@ -112,6 +112,19 @@ describe('página de cancelamento (Function) × a mesma CSP', () => {
     assert.match(csp, /style-src 'self'/);
     assert.doesNotMatch(csp, /unsafe-inline/);
   });
+
+  // O leitor de tela usa o <main> para pular direto ao conteúdo. Estas duas
+  // páginas nascem em Function, fora do que os testes de HTML estático leem.
+  test('as duas páginas do link do e-mail dizem onde está o conteúdo', async () => {
+    const env = { STATUS_KV: { async get() { return null; } } };
+    for (const nome of ['unsubscribe', 'confirm']) {
+      const { onRequestGet } = await import(`../functions/api/${nome}.js`);
+      const res = await onRequestGet({ request: new Request(`https://status.lucafchala.com/api/${nome}?token=x`), env });
+      const html = await res.text();
+      assert.equal(html.match(/<main\b/g)?.length, 1, `${nome}: um <main>, e só um`);
+      assert.match(html, /<main\b[\s\S]*<h1>[\s\S]*<\/main><\/body>/, `${nome}: o conteúdo inteiro dentro do <main>`);
+    }
+  });
 });
 
 // Contraste (WCAG 2.x) das cores do app.css, nos dois temas. As cores de
