@@ -160,6 +160,14 @@ describe('contraste AA das cores do painel', () => {
   }
 });
 
+test('cores forçadas: as marcas feitas só de fundo mantêm a cor', () => {
+  const css = readFileSync(new URL('../app.css', import.meta.url), 'utf8');
+  const regra = css.match(/([^{}]*)\{ forced-color-adjust: none; \}/);
+  assert.ok(regra, 'sem a regra, o alto contraste do Windows apaga as barras e os medidores');
+  const lista = regra[1].replace(/\/\*[\s\S]*?\*\//g, '').split(',').map((s) => s.trim());
+  for (const s of ['.b', '.b-amostra', '.marca-ponto', '.janela-barra', '.quota-bar']) assert.ok(lista.includes(s), s);
+});
+
 // A faixa do álbum tem cores fixas (azul do colégio, branco) e é um <a>. O
 // `a:hover` global (especificidade 0,1,1) vence um `color: inherit` no
 // .destaque-link (0,1,0): no hover, o título virava --accent-forte sobre o
