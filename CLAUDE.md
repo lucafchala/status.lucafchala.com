@@ -14,6 +14,7 @@ The ecosystem's status page: a static page plus Cloudflare Pages Functions that 
 | `functions/api/destaque.js` | fotos' album launch notice, fetched **server-side** from `fotos.lucafchala.com/api/destaque` and sanitised; same origin only, no CORS. Requested once from `<head>` (`preload` + `tema.js`, `window.lfDestaque`) and drawn by `app.js` (`mostraDestaque` / `pintaDestaque`) into `#destaque` |
 | `functions/api/retrato.js` | D1 snapshot, global sweep lock, bars |
 | `functions/api/subscribe.js` / `confirm.js` / `unsubscribe.js` | Double opt-in sign-up, confirmation, RFC 8058 unsubscribe |
+| `functions/api/google.js` | Google's "dangerous site" flag (Transparency Report) for three domains, as owner-only rows of the alerts (`googleEntries` in `detectAndNotify`). No route |
 | `functions/api/third-party-status.js`, `quota-stats.js`, `status-history.js`, `latency-trends.js`, `healthz.js` | The other sections |
 | `agendador/` | Cron Worker that requests a sweep every 10 min |
 | `scripts/vigia.mjs` + `.github/workflows/monitor.yml` | Watchdog outside Cloudflare |
@@ -31,7 +32,7 @@ The ecosystem's status page: a static page plus Cloudflare Pages Functions that 
   - an unreadable `subscribers` is not an empty one: the owner is mailed, the rest waits in `alert_pending` (`dest: ['*inscritos']`);
   - the cooldown is written only after Resend accepts at least one batch;
   - batches of ≤ 100, spaced ~600 ms apart; a refused batch is retried for **its recipients only** (`dest` in `alert_pending`), never the whole list — `tests/alertas.test.mjs` (#56);
-  - `cota ·` / `TLS ·` rows go only to `NOTIFY_TO`;
+  - `cota ·` / `TLS ·` / `Google ·` rows go only to `NOTIFY_TO`, and `Google ·` never enters the history (it is public). The Transparency Report is undocumented and limited per IP: one domain every 2 h, unreadable = `unknown`. `tests/google.test.mjs`;
   - every call to Resend carries `AbortSignal.timeout`: without it a silent Resend loses the alert, since `last_status` has already advanced;
   - never let a client request shape an email.
 - **Public endpoints don't leak internals.** No binding names or subscriber counts in `/api/status`, `/api/healthz` (detail only with `X-Status-Token` = `STATUS_ADMIN_TOKEN`) or `/api/subscribe` errors. Raw upstream errors go to `console.error`.
