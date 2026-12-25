@@ -49,7 +49,7 @@ The ecosystem's status page: a static page plus Cloudflare Pages Functions that 
 - **Uptime averages skip missing data.** The meter (and `/api/resumo`'s `uptime`) averages only services/periods that have a reading; no data is `null`/neutral, never 100 %. Colour thresholds: ≥ 99.9 green, ≥ 99 amber, else red. The 90‑day daily bars obey the same ruler per day (`classeDia` in `uptime.js`, used by `barrasDiarias` in `retrato.js`): the day's availability (non‑offline sweeps / total) gets the meter's thresholds, and an already‑green day only turns amber when slow sweeps are ≥ 5 % of the day (`LIMIAR_LENTAS`) — a single outage of 144 is amber, two are red; `lentas`/`fora` stay in the bar's tip. One implementation: `uptime.js`; `tests/uptime.test.mjs` and `tests/regua.test.mjs` pin it.
 - **GET never mutates.** Confirm and unsubscribe show a button on GET; the POST acts.
 - **i18n:** page chrome strings live in `S.pt` / `S.en` (`t(key, …)`), static markup uses `data-i18n` / `data-i18n-attr` with the PT text in the HTML and EN in `HTML_EN`. Server-provided text stays PT.
-- **Prefs:** `lf_theme` / `lf_lang` cookies on `.lucafchala.com`, shared with every sibling site.
+- **Prefs:** `lf_theme` / `lf_lang` cookies on `.lucafchala.com`, shared with every sibling site. Read again when the page returns without reloading (Back button, a tab left open): `acompanhaEscolha` in `app.js`, pinned by `tests/preferencias.test.mjs`.
 
 ## Document everything (standing rule)
 

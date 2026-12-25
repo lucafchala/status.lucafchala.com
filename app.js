@@ -1212,6 +1212,19 @@ function toggleLang() {
   updateLastChecked();
 }
 
+// A página pode voltar à tela do jeito que estava, sem rodar nada de novo: pelo
+// botão Voltar (o navegador a guarda inteira) ou numa aba deixada aberta. Se o
+// tema ou o idioma mudou nesse meio-tempo em outro site da rede, acompanha. Só
+// o cookie conta: é a cópia que todos escrevem.
+function acompanhaEscolha() {
+  if (!window.lfPrefs || !window.lfPrefs.escolha) return;
+  const tema = window.lfPrefs.escolha('theme');
+  const idioma = window.lfPrefs.escolha('lang');
+  const atual = document.documentElement.getAttribute('data-theme');
+  if ((tema === 'light' || tema === 'dark') && tema !== atual) toggleTheme();
+  if ((idioma === 'pt' || idioma === 'en') && idioma !== lang) toggleLang();
+}
+
 // Turnstile só existe quando o servidor diz que está configurado (GET
 // /api/subscribe). O script da Cloudflare é carregado sob demanda, na primeira
 // vez que alguém abre a inscrição.
@@ -1440,10 +1453,12 @@ document.addEventListener('visibilitychange', () => {
     updateLastChecked();
     return;
   }
+  acompanhaEscolha();
   if (!ageTimer) ageTimer = setInterval(updateLastChecked, 30000);
   if (Date.now() - ultimaAtualizacao >= ATUALIZA_MIN_MS) runChecks();
   else { agendar(); updateLastChecked(); }
 });
+window.addEventListener('pageshow', (ev) => { if (ev.persisted) acompanhaEscolha(); });
 
 renderSkeletons();
 renderThirdPartySkeletons();
