@@ -1379,11 +1379,9 @@ function fechaDestaque() {
 }
 
 async function mostraDestaque() {
-  let d = null;
-  try {
-    const r = await fetch('/api/destaque', { headers: { Accept: 'application/json' } });
-    if (r.ok) d = await r.json();
-  } catch { return; }
+  // Pedido e lido em tema.js, antes deste arquivo rodar: assim a faixa entra na
+  // primeira pintura. Pedida aqui, chegava uns quadros depois e empurrava a página.
+  const d = await window.lfDestaque;
   if (!d || d.ativo !== true || typeof d.url !== 'string' || !d.url.startsWith('https://') || typeof d.slug !== 'string' || typeof d.titulo !== 'string') return;
   destaqueAtual = d;
   pintaDestaque();

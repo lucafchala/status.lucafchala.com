@@ -27,6 +27,10 @@
   <meta name="twitter:image" content="https://lucafchala.com/og.png?v=2027" />
   <link rel="sitemap" type="application/xml" href="/sitemap.xml" />
   <link rel="preload" as="font" type="font/woff2" href="/fonts/inter-latin-wght-normal.3100e775e8.woff2" crossorigin />
+  <!-- O aviso de álbum é pedido junto com o CSS: a resposta chega antes da primeira
+       pintura e a faixa já nasce no lugar, em vez de empurrar a página depois. O
+       endereço é o mesmo do fetch de tema.js; diferente, o navegador pediria duas vezes. -->
+  <link rel="preload" as="fetch" href="/api/destaque" crossorigin />
   <link rel="stylesheet" href="/app.css" />
   <script src="/tema.js" data-cfasync="false"></script>
   <!-- blocking="render" (só vale no <head>): a primeira pintura espera os dois. Sem
