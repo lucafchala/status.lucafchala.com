@@ -194,8 +194,9 @@ a:hover { color: var(--accent-forte); }
 .componente:target { box-shadow: inset 3px 0 0 var(--accent); }
 .componente + .componente { border-top: 1px solid var(--border); }
 
-.comp-linha { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
-.comp-nome { min-width: 0; }
+/* Com o texto ampliado o estado desce para a linha de baixo; antes ele ficava em cima do nome. */
+.comp-linha { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 10px; }
+.comp-nome { flex: 1 1 9em; min-width: 0; overflow-wrap: anywhere; }
 .comp-nome a, .comp-nome-txt {
   font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; font-size: 18px; font-weight: 600;
   color: var(--text); text-decoration: none;
@@ -298,7 +299,7 @@ a:hover { color: var(--accent-forte); }
 .panel-empty.aviso { color: var(--degraded); }
 .panel-empty.mt { margin-top: 6px; }
 
-.lat { display: flex; align-items: center; gap: 10px; font-size: 11px; line-height: 1.8; }
+.lat { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; font-size: 11px; line-height: 1.8; }
 .lat-name { flex: 0 0 34%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lat-spark { flex: 0 0 auto; display: block; }
 .lat-spark path { fill: none; stroke: var(--muted); stroke-width: 1.3; }
@@ -322,15 +323,15 @@ a:hover { color: var(--accent-forte); }
 /* Até duas linhas: cortado em uma, sumia justo quais cidades caíram. */
 .tp-desc { font-size: 11px; color: var(--muted); overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
 
-.quota { display: flex; align-items: center; gap: 10px; font-size: 11px; line-height: 1.7; }
-.quota-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.quota { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; font-size: 11px; line-height: 1.7; }
+.quota-label { flex: 1 1 8em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 /* Barra e número com largura própria: as barras alinham e dá para comparar. */
 .quota-bar { flex: 0 0 110px; height: 4px; border-radius: 6px; background: var(--nd); overflow: hidden; }
 .quota-fill { display: block; height: 100%; width: 0; background: var(--up); border-radius: 6px; transition: width 0.7s ease; }
 .quota-fill.degraded { background: var(--degraded); }
 .quota-fill.down { background: var(--down); }
 .quota-fill.unknown { background: var(--muted); }
-.quota-val { flex: 0 0 150px; text-align: right; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.quota-val { flex: 0 0 auto; min-width: 150px; text-align: right; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .quota-val.degraded { color: var(--degraded); }
 .quota-val.down { color: var(--down); }
 
@@ -359,7 +360,8 @@ a:hover { color: var(--accent-forte); }
 .medidor-topo { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
 .medidor h2 { font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; font-weight: 500; font-size: 22px; line-height: 1.1; }
 .medidor-corpo { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; }
-.anel { position: relative; width: 112px; height: 112px; flex: none; }
+/* 112 px no tamanho normal; em `em` ele cresce com o texto, que senão vazava do anel. */
+.anel { position: relative; font-size: 15px; width: calc(112em / 15); height: calc(112em / 15); flex: none; }
 .anel svg { width: 100%; height: 100%; transform: rotate(-90deg); display: block; }
 .anel circle { fill: none; stroke-width: 9; }
 .anel-fundo { stroke: var(--nd); }
@@ -369,12 +371,12 @@ a:hover { color: var(--accent-forte); }
 .anel.degraded .anel-valor { stroke: var(--degraded); }
 .anel.down .anel-valor { stroke: var(--down); }
 .anel-texto { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
-.anel-texto strong { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.anel-texto strong { font-size: 1em; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
 .anel-texto span { font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-top: 2px;
   min-height: 1lh; /* vazio até a resposta chegar: sem isto o número subia meia linha */ }
 .janelas { list-style: none; flex: 1 1 180px; min-width: 0; display: grid; gap: 12px; }
-.janela { display: grid; grid-template-columns: 44px 1fr; column-gap: 10px; row-gap: 4px; align-items: baseline; }
-.janela-rot { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.janela { display: grid; grid-template-columns: auto 1fr; column-gap: 10px; row-gap: 4px; align-items: baseline; }
+.janela-rot { min-width: 4em; white-space: nowrap; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 .janela-pct { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
 .janela-barra { grid-column: 1 / -1; height: 4px; border-radius: 6px; background: var(--nd); overflow: hidden; }
 .janela-barra i { display: block; height: 100%; width: 0; border-radius: 6px; background: var(--muted); transition: width 0.7s ease; }
@@ -438,7 +440,8 @@ a:hover { color: var(--accent-forte); }
   .so-estreito { display: inline; }
   .quota { flex-wrap: wrap; gap: 2px 10px; padding-bottom: 6px; }
   .quota-bar { flex-basis: 100%; order: 3; }
-  .quota-val { flex-basis: auto; }
+  .quota-label { flex-basis: auto; }
+  .quota-val { min-width: 0; }
   /* Uma linha por serviço: o título da seção já diz "mediana e p95". */
   .painel { grid-template-columns: minmax(0, 1fr); }
   .lat { gap: 8px; }
