@@ -7,11 +7,14 @@
 //   • fotos fora do ar ou lento derrubaria a página — vira `{ ativo: false }`;
 //   • um visitante gerando uma consulta ao fotos por visita — cache de 5 min,
 //     com chave fixa que nenhuma query fura;
-//   • a faixa montada com innerHTML ou estilo inline (a CSP barra calada).
+//   • a faixa montada com innerHTML ou estilo inline (a CSP barra calada);
+//   • a faixa pedida tarde (ou duas vezes): entra depois da primeira pintura e
+//     empurra a página, sem erro nenhum.
 
 import { test, describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
 
 const destaque = await import('../functions/api/destaque.js');
 const { limpaDestaque, DESTAQUE_FONTE, HOSTS_DE_ALBUM } = destaque;
@@ -87,15 +90,45 @@ describe('GET /api/destaque', () => {
 describe('a faixa na página', () => {
   const JS = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
   const HTML = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const TEMA = readFileSync(new URL('../tema.js', import.meta.url), 'utf8');
   const trecho = JS.slice(JS.indexOf('// ── Aviso de lançamento (fotos)'), JS.indexOf('// Um listener só, por delegação'));
 
   test('lê a própria origem, monta por textContent e fecha pela delegação', () => {
     assert.ok(trecho.length > 500);
-    assert.match(trecho, /fetch\('\/api\/destaque'/);
+    assert.match(trecho, /await window\.lfDestaque;/);
     assert.doesNotMatch(trecho, /innerHTML|insertAdjacentHTML|outerHTML|document\.write|\.style\b/);
     assert.doesNotMatch(trecho, /fotos\.lucafchala\.com/);
     assert.match(JS, /'destaque-fechar': \(\) => fechaDestaque\(\)/);
     assert.match(JS, /function toggleLang\(\) \{[^}]*pintaDestaque\(\);/);
+  });
+
+  // Pedida no app.js, a faixa chegava depois da primeira pintura e empurrava a
+  // página; pedida com outro endereço ou com opções, o navegador ignora o
+  // preload e pede duas vezes. Nada disso dá erro.
+  test('é pedida no <head>: preload antes do CSS e um fetch só, igual a ele', () => {
+    const preload = HTML.indexOf('<link rel="preload" as="fetch" href="/api/destaque" crossorigin />');
+    assert.ok(preload > 0, 'falta o preload');
+    assert.ok(preload < HTML.indexOf('<link rel="stylesheet"'), 'o preload vem antes do CSS');
+    const pede = /fetch\([^)]*destaque[^)]*\)/g;
+    assert.deepEqual(TEMA.match(pede), ["fetch('/api/destaque')"]);
+    assert.equal(JS.match(pede), null);
+    // Síncrono: com defer, o pedido só sairia junto com o app.js.
+    assert.match(HTML, /<script src="\/tema\.js" data-cfasync="false"><\/script>/);
+  });
+
+  test('o pedido do <head> nunca vira erro: sem resposta boa, é null', async () => {
+    const roda = (fetchFalso) => {
+      const janela = {};
+      vm.runInNewContext(TEMA, {
+        window: janela, fetch: fetchFalso, location: { hostname: 'localhost', protocol: 'http:' }, navigator: { language: 'pt-BR' },
+        localStorage: { getItem: () => null, setItem() {} }, document: { cookie: '', documentElement: { setAttribute() {} } },
+      });
+      return janela.lfDestaque;
+    };
+    assert.deepEqual(await roda(async () => Response.json(ATIVO)), ATIVO);
+    assert.equal(await roda(async () => Response.json(ATIVO, { status: 503 })), null);
+    assert.equal(await roda(async () => new Response('<html>')), null);
+    assert.equal(await roda(async () => { throw new TypeError('sem rede'); }), null);
   });
 
   test('o lugar dela no HTML: vazio, escondido, antes do topo', () => {

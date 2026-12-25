@@ -366,7 +366,8 @@ a:hover { color: var(--accent-forte); }
 .anel.down .anel-valor { stroke: var(--down); }
 .anel-texto { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
 .anel-texto strong { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
-.anel-texto span { font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-top: 2px; }
+.anel-texto span { font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-top: 2px;
+  min-height: 1lh; /* vazio até a resposta chegar: sem isto o número subia meia linha */ }
 .janelas { list-style: none; flex: 1 1 180px; min-width: 0; display: grid; gap: 12px; }
 .janela { display: grid; grid-template-columns: 44px 1fr; column-gap: 10px; row-gap: 4px; align-items: baseline; }
 .janela-rot { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
@@ -410,12 +411,12 @@ a:hover { color: var(--accent-forte); }
    chega: sem isto, o resto da página pulava para baixo duas vezes. Só durante
    a verificação e só com JavaScript, para nunca sobrar um buraco. */
 @media (scripting: enabled) {
-  .wrap:has(.estado-checking) #services-list { min-height: 2600px; }
-  .wrap:has(.estado-checking) .componente { min-height: 150px; }
+  .wrap:has(.estado-checking) #services-list { min-height: 2623px; }
+  .wrap:has(.estado-checking) .componente { min-height: 156px; }
 }
 @media (scripting: enabled) and (min-width: 720px) {
-  .wrap:has(.estado-checking) #services-list { min-height: 1610px; }
-  .wrap:has(.estado-checking) .componente { min-height: 157px; }
+  .wrap:has(.estado-checking) #services-list { min-height: 1613px; }
+  .wrap:has(.estado-checking) .componente { min-height: 157.5px; }
 }
 @media (scripting: enabled) and (min-width: 1100px) {
   .wrap:has(.estado-checking) #services-list { min-height: 1105px; }

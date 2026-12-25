@@ -24,3 +24,9 @@
   d.lang = lang === 'en' ? 'en' : 'pt-BR';
   window.lfPrefs = { theme: tema, lang: lang, save: salva };
 })();
+
+// O aviso de álbum (app.js → mostraDestaque) já sai pedido e lido daqui, para a
+// faixa caber na primeira pintura. Ninguém espera por ele: se demorar ou falhar,
+// a página aparece do mesmo jeito. Sem opções no fetch: um cabeçalho a mais
+// impediria de aproveitar o preload do index.html.
+window.lfDestaque = fetch('/api/destaque').then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });
