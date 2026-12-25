@@ -28,11 +28,20 @@ const status = await import('../functions/api/status.js');
 
 const URL_CONTRATO = 'https://raw.githubusercontent.com/lucafchala/fotos/main/docs/healthz-contrato.json';
 
+// Três tentativas: um 503 do GitHub (25/12/2026) deixou o CI vermelho numa das
+// duas rodadas do mesmo commit, sem nada errado aqui. Só insiste no que passa
+// sozinho (rede, 429, 5xx); um 404 ou um contrato que não é JSON falha na hora.
 async function carregarContrato() {
   if (process.env.CONTRATO_FOTOS) return JSON.parse(readFileSync(process.env.CONTRATO_FOTOS, 'utf8'));
-  const res = await fetch(URL_CONTRATO, { signal: AbortSignal.timeout(20_000) });
-  if (!res.ok) throw new Error(`contrato do fotos: HTTP ${res.status} em ${URL_CONTRATO}`);
-  return res.json();
+  for (let vez = 1; ; vez++) {
+    const res = await fetch(URL_CONTRATO, { signal: AbortSignal.timeout(20_000) }).catch((e) => e);
+    if (res.ok) return res.json();
+    const passageiro = !res.status || res.status === 429 || res.status >= 500;
+    if (!passageiro || vez === 3) {
+      throw new Error(`contrato do fotos: ${res.status ? `HTTP ${res.status}` : res} em ${URL_CONTRATO}`);
+    }
+    await new Promise((ok) => setTimeout(ok, vez * 2000));
+  }
 }
 
 const CONTRATO = await carregarContrato();
