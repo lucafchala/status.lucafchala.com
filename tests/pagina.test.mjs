@@ -168,6 +168,11 @@ test('cores forçadas: as marcas feitas só de fundo mantêm a cor', () => {
   for (const s of ['.b', '.b-amostra', '.marca-ponto', '.janela-barra', '.quota-bar']) assert.ok(lista.includes(s), s);
 });
 
+test('pular para o conteúdo: legível também com o mouse em cima', () => {
+  const css = readFileSync(new URL('../app.css', import.meta.url), 'utf8');
+  assert.match(css, /\.pular:hover \{ color: var\(--bg\); \}/, 'sem a regra, o `a:hover` geral dá 1,1:1');
+});
+
 // Texto ampliado (o "aA" do iPhone, a letra grande do Android): a linha que não
 // quebra põe o estado em cima do nome do serviço. E o número das cotas, com
 // largura fixa, passava da tela numa janela de 960 px, no tamanho normal.
