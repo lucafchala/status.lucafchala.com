@@ -98,6 +98,8 @@ a:hover { color: var(--accent-forte); }
   text-decoration: none; font-size: 12px;
 }
 .pular:focus { top: 12px; }
+/* O `a:hover` geral poria a letra na cor do fundo do botão. */
+.pular:hover { color: var(--bg); }
 
 /* ── Topo ─────────────────────────────────────────────────────────────── */
 .topo { border-bottom: 1px solid var(--border); background: var(--bg); }
