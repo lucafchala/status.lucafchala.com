@@ -14,6 +14,7 @@
 // this writer and that reader can never drift apart.
 import { HISTORY_KEY, readHistory, trimHistory } from './status-history.js';
 import { LATENCY_KEY, readLatency, trimLatency, shouldSample, buildSample } from './latency-trends.js';
+import { googleEntries, PREFIXO_GOOGLE } from './google.js';
 import { lerRetrato, tomarVez, gravarVarredura, marcarAgendador, lerEstado, gravarEstado, lerInscritos, RETRATO_TTL_MS } from './retrato.js';
 
 const TIMEOUT_MS  = 10000;
@@ -1351,9 +1352,10 @@ async function quotaEntries(origin) {
   }
 }
 
-// Linhas de cota/TLS falam da conta Cloudflare do dono, não de um serviço que
-// o visitante usa: vão só para o NOTIFY_TO.
-const OWNER_ONLY_PREFIXES = ['cota · ', 'TLS · '];
+// Linhas de cota/TLS falam da conta Cloudflare do dono, e as do Google, da
+// reputação dos sites dele: não são um serviço que o visitante usa, e vão só
+// para o NOTIFY_TO.
+const OWNER_ONLY_PREFIXES = ['cota · ', 'TLS · ', PREFIXO_GOOGLE];
 function isOwnerOnlyName(name) { return OWNER_ONLY_PREFIXES.some((p) => name.startsWith(p)); }
 
 // `DB` (o retrato em D1): last_status e history moram lá (#55). Sem ele, no KV
@@ -1366,6 +1368,7 @@ export async function detectAndNotify(env, services, origin, { latenciaNoD1 = fa
 
   const linhasDeCota = await quotaEntries(origin);
   const quotas = linhasDeCota && linhasDeCota.filter((s) => s.status !== 'unknown');
+  const linhasDoGoogle = await googleEntries(DB);
 
   let prev = {};
   let prevOk = true;
@@ -1388,13 +1391,14 @@ export async function detectAndNotify(env, services, origin, { latenciaNoD1 = fa
   // transição: fica fora da detecção e o último estado conhecido segue em
   // last_status, como as linhas de cota que a quota-stats não conseguiu ler.
   // Senão, um vigia mudo viraria "recuperado"/"caiu" por e-mail.
-  const semDados = [...services, ...(linhasDeCota || [])].filter((s) => s.status === 'unknown');
+  const semDados = [...services, ...(linhasDeCota || []), ...linhasDoGoogle].filter((s) => s.status === 'unknown');
   const tracked = [
     ...services.filter((s) => s.status !== 'unknown').map((s) => ({
       name: s.name, status: s.status, url: s.url,
       problems: s.problems, quiesceOnRecovery: false,
     })),
     ...(quotas || []),
+    ...linhasDoGoogle.filter((s) => s.status !== 'unknown'),
   ];
 
   // Write last_status ONLY when something actually changed. KV writes are the
@@ -1457,12 +1461,14 @@ export async function detectAndNotify(env, services, origin, { latenciaNoD1 = fa
       _fallback.lastStatus = next;
       console.error('last_status write failed (cota de KV ou D1 fora?)', e);
     }
-    if (transitions.length) {
+    // O histórico aparece na página: "o Google marcou este site" é recado só do dono.
+    const publicas = transitions.filter((t) => !t.name.startsWith(PREFIXO_GOOGLE));
+    if (publicas.length) {
       try {
         // `estrito`: log que não pôde ser lido não é log vazio. Perder o
         // registro desta transição custa menos que apagar as 48 h anteriores.
         const log = await readHistory(KV, DB, { estrito: true });
-        await gravarEstado(DB, KV, HISTORY_KEY, JSON.stringify(trimHistory([...transitions, ...log])));
+        await gravarEstado(DB, KV, HISTORY_KEY, JSON.stringify(trimHistory([...publicas, ...log])));
       } catch (e) { console.error('history write failed', e); }
     }
   }
