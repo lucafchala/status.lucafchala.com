@@ -168,6 +168,17 @@ test('cores forçadas: as marcas feitas só de fundo mantêm a cor', () => {
   for (const s of ['.b', '.b-amostra', '.marca-ponto', '.janela-barra', '.quota-bar']) assert.ok(lista.includes(s), s);
 });
 
+// Texto ampliado (o "aA" do iPhone, a letra grande do Android): a linha que não
+// quebra põe o estado em cima do nome do serviço. E o número das cotas, com
+// largura fixa, passava da tela numa janela de 960 px, no tamanho normal.
+test('texto ampliado: as linhas quebram, e o número das cotas ocupa o que precisa', () => {
+  const css = readFileSync(new URL('../app.css', import.meta.url), 'utf8');
+  const regra = (s) => css.split('\n').find((l) => l.startsWith(`${s} {`)) ?? '';
+  for (const s of ['.comp-linha', '.lat', '.quota']) assert.match(regra(s), /flex-wrap: wrap/, s);
+  assert.match(regra('.quota-val'), /flex: 0 0 auto/);
+  assert.match(regra('.anel'), /width: calc\(\d+em/, 'em px o texto ampliado vaza do anel');
+});
+
 // A faixa do álbum tem cores fixas (azul do colégio, branco) e é um <a>. O
 // `a:hover` global (especificidade 0,1,1) vence um `color: inherit` no
 // .destaque-link (0,1,0): no hover, o título virava --accent-forte sobre o
